@@ -5,6 +5,12 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.33.1 — 2026-12-09
+
+- Strava import is ready for Strava's 64-bit activity and athlete ids
+  (from June 1, 2027): ids are read from Strava's `id_str` and kept as
+  strings, and their database columns become unsigned so the largest fit.
+
 ## 1.33.0 — 2026-10-31
 
 - Notes: keep a running log of dated notes on activities, saved routes,

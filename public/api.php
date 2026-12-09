@@ -262,7 +262,7 @@ const SCHEMA = [
     <<<SQL
     CREATE TABLE IF NOT EXISTS strava_accounts (
       user_id       INT          PRIMARY KEY,
-      athlete_id    BIGINT       NOT NULL,
+      athlete_id    BIGINT UNSIGNED NOT NULL,
       athlete_name  VARCHAR(255) NOT NULL,
       access_token  VARCHAR(255) NOT NULL,
       refresh_token VARCHAR(255) NOT NULL,
@@ -273,9 +273,9 @@ const SCHEMA = [
     <<<SQL
     CREATE TABLE IF NOT EXISTS strava_events (  -- webhook events waiting to be handled
       id          INT AUTO_INCREMENT PRIMARY KEY,
-      owner_id    BIGINT      NOT NULL,  -- Strava athlete id
+      owner_id    BIGINT UNSIGNED NOT NULL,  -- Strava athlete id
       object_type VARCHAR(20) NOT NULL,
-      object_id   BIGINT      NOT NULL,
+      object_id   BIGINT UNSIGNED NOT NULL,
       aspect_type VARCHAR(20) NOT NULL,
       received_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX (owner_id)
@@ -444,7 +444,7 @@ const SCHEMA = [
     CREATE TABLE IF NOT EXISTS tracks (
       id          INT AUTO_INCREMENT PRIMARY KEY,
       user_id     INT          NULL,
-      strava_id   BIGINT       NULL,
+      strava_id   BIGINT UNSIGNED NULL,
       name        VARCHAR(255) NOT NULL,
       sport       VARCHAR(40)  NULL,     -- e.g. Run, Ride, Hike; NULL if unknown
       simplified  BOOLEAN      NOT NULL DEFAULT FALSE,  -- geometry has been simplified
@@ -535,7 +535,7 @@ function db(): PDO {
         }
         // ...nor a link back to the Strava activity they were imported from.
         if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()) {
-            $pdo->exec('ALTER TABLE tracks ADD COLUMN strava_id BIGINT NULL AFTER user_id, ADD UNIQUE (user_id, strava_id)');
+            $pdo->exec('ALTER TABLE tracks ADD COLUMN strava_id BIGINT UNSIGNED NULL AFTER user_id, ADD UNIQUE (user_id, strava_id)');
         }
         // ...nor the sport and simplified flag. Existing rows get simplified in list_tracks().
         if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'sport'")->fetch()) {
@@ -628,6 +628,12 @@ function db(): PDO {
         // ...and private routes.
         if (!$pdo->query("SHOW COLUMNS FROM routes LIKE 'private'")->fetch()) {
             $pdo->exec('ALTER TABLE routes ADD COLUMN private BOOLEAN NOT NULL DEFAULT FALSE AFTER data');
+        }
+        // ...and room for Strava's 64-bit ids, which may pass signed BIGINT from June 2027 (1.33.1).
+        if (!str_contains($pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()['Type'], 'unsigned')) {
+            $pdo->exec('ALTER TABLE tracks MODIFY strava_id BIGINT UNSIGNED NULL');
+            $pdo->exec('ALTER TABLE strava_accounts MODIFY athlete_id BIGINT UNSIGNED NOT NULL');
+            $pdo->exec('ALTER TABLE strava_events MODIFY owner_id BIGINT UNSIGNED NOT NULL, MODIFY object_id BIGINT UNSIGNED NOT NULL');
         }
     }
     return $pdo;
@@ -1631,7 +1637,33 @@ function strava_http(string $method, string $url, array $params = [], array $hea
     if ($body === false) {
         throw new RuntimeException('Could not reach Strava: ' . curl_error($ch));
     }
-    return [curl_getinfo($ch, CURLINFO_HTTP_CODE), json_decode($body, true)];
+    return [curl_getinfo($ch, CURLINFO_HTTP_CODE), strava_decode($body)];
+}
+
+// Strava's activity and athlete ids grow to 64 bits from June 2027, past what
+// PHP's int (and so json_decode) can hold. Large numbers stay strings, and where
+// Strava sends a string twin ("id_str" beside "id"), that replaces the number.
+// Treat Strava ids as strings throughout: never (int) them.
+function strava_decode(string $json) {
+    $data = json_decode($json, true, 512, JSON_BIGINT_AS_STRING);
+    $prefer = function ($v) use (&$prefer) {
+        if (!is_array($v)) {
+            return $v;
+        }
+        foreach ($v as $k => $item) {
+            if (is_string($k) && str_ends_with($k, '_str') && is_string($item)) {
+                $v[substr($k, 0, -4)] = $item;
+            }
+        }
+        return array_map($prefer, $v);
+    };
+    return $prefer($data);
+}
+
+// A Strava id as a string of digits, or '' if it isn't one.
+function strava_id($id): string {
+    $id = is_int($id) ? (string) $id : (is_string($id) ? $id : '');
+    return ctype_digit($id) ? $id : '';
 }
 
 function strava_status(int $userId): array {
@@ -1731,13 +1763,13 @@ function strava_callback(): void {
     $stmt = db()->prepare('SELECT athlete_id, synced_until FROM strava_accounts WHERE user_id = ?');
     $stmt->execute([$userId]);
     $old = $stmt->fetch();
-    $syncedUntil = ($old && (int) $old['athlete_id'] === (int) $athlete['id']) ? (int) $old['synced_until'] : 0;
+    $syncedUntil = ($old && (string) $old['athlete_id'] === strava_id($athlete['id'] ?? null)) ? (int) $old['synced_until'] : 0;
     db()->prepare(
         'REPLACE INTO strava_accounts (user_id, athlete_id, athlete_name, access_token, refresh_token, expires_at, synced_until)
          VALUES (?, ?, ?, ?, ?, ?, ?)'
     )->execute([
         $userId,
-        $athlete['id'],
+        strava_id($athlete['id'] ?? null),
         trim(($athlete['firstname'] ?? '') . ' ' . ($athlete['lastname'] ?? '')) ?: 'Strava athlete',
         $token['access_token'],
         $token['refresh_token'],
@@ -1942,7 +1974,7 @@ function strava_sync(int $userId): array {
     $started = time();
     $account = strava_account($userId);
     // Webhook events that couldn't be handled when they arrived.
-    $events = strava_process_events((int) $account['athlete_id']);
+    $events = strava_process_events((string) $account['athlete_id']);
     if ($events['rateLimited'] || strava_backfill_sport($userId, $account)) {
         return ['tracks' => $events['tracks'], 'done' => false, 'rateLimited' => true];
     }
@@ -2067,17 +2099,18 @@ function strava_webhook(): void {
         send_json(['hub.challenge' => $_GET['hub_challenge'] ?? '']);
     }
 
-    $event = json_decode(file_get_contents('php://input'), true);
-    $ownerId = (int) ($event['owner_id'] ?? 0);
+    $event = strava_decode(file_get_contents('php://input'));
+    $ownerId = strava_id($event['owner_id'] ?? null);
+    $objectId = strava_id($event['object_id'] ?? null);
     $known = db()->prepare('SELECT COUNT(*) FROM strava_accounts WHERE athlete_id = ?');
     $known->execute([$ownerId]);
-    if (is_array($event) && $known->fetchColumn()
+    if (is_array($event) && $ownerId !== '' && $objectId !== '' && $known->fetchColumn()
         && in_array($event['object_type'] ?? '', ['activity', 'athlete'], true)
         && (string) ($event['subscription_id'] ?? '') === setting('strava_subscription_id')) {
         db()->prepare('INSERT INTO strava_events (owner_id, object_type, object_id, aspect_type) VALUES (?, ?, ?, ?)')
-            ->execute([$ownerId, $event['object_type'], (int) $event['object_id'], (string) $event['aspect_type']]);
+            ->execute([$ownerId, $event['object_type'], $objectId, (string) $event['aspect_type']]);
     } else {
-        $ownerId = 0;
+        $ownerId = '';
     }
 
     // Strava wants a 200 within 2 seconds, so answer first, then do the work
@@ -2090,10 +2123,10 @@ function strava_webhook(): void {
     header('Connection: close');
     echo $body;
     flush();
-    if ($ownerId && function_exists('fastcgi_finish_request')) {
+    if ($ownerId !== '' && function_exists('fastcgi_finish_request')) {
         fastcgi_finish_request();
         strava_process_events($ownerId);
-    } elseif ($ownerId && function_exists('litespeed_finish_request')) {
+    } elseif ($ownerId !== '' && function_exists('litespeed_finish_request')) {
         litespeed_finish_request();
         strava_process_events($ownerId);
     }
@@ -2102,7 +2135,7 @@ function strava_webhook(): void {
 
 // Handles waiting webhook events for one Strava athlete. Returns the tracks
 // imported and whether Strava's rate limit was hit.
-function strava_process_events(int $athleteId): array {
+function strava_process_events(string $athleteId): array {
     $result = ['tracks' => [], 'rateLimited' => false];
     $users = db()->prepare('SELECT user_id FROM strava_accounts WHERE athlete_id = ?');
     $users->execute([$athleteId]);
@@ -2136,7 +2169,7 @@ function strava_apply_event(int $userId, array $account, array $event) {
         strava_api($account, '/athlete');
         return null;
     }
-    $activityId = (int) $event['object_id'];
+    $activityId = (string) $event['object_id'];
     $track = db()->prepare('SELECT id FROM tracks WHERE user_id = ? AND strava_id = ?');
     $track->execute([$userId, $activityId]);
     $trackId = $track->fetchColumn();
