@@ -20,6 +20,21 @@ test('setup makes the admin once', async () => {
   assert.equal(again.status, 403);
 });
 
+test('schema setup: runs once per version of api.php, not on every request', async () => {
+  await admin();
+  const db = sql => execSync(`${process.env.FEETS_DB} -N -e "${sql}"`).toString().trim();
+  assert.match(db("SELECT value FROM settings WHERE name = 'schema_version'"), /^[0-9a-f]{32}$/, 'the version is recorded');
+  // A column a migration adds stays missing while the version matches: setup was skipped.
+  db('ALTER TABLE routes DROP COLUMN private');
+  await new Client().call('me');
+  assert.equal(db("SHOW COLUMNS FROM routes LIKE 'private'"), '');
+  // A new version (as after a deploy) runs it again.
+  db("UPDATE settings SET value = 'old' WHERE name = 'schema_version'");
+  await new Client().call('me');
+  assert.notEqual(db("SHOW COLUMNS FROM routes LIKE 'private'"), '', 'migrated');
+  assert.notEqual(db("SELECT value FROM settings WHERE name = 'schema_version'"), 'old');
+});
+
 test('login: right and wrong passwords', async () => {
   forgetTries();
   const c = new Client();
@@ -301,7 +316,7 @@ test('cards: the cards found before they only counted from here on are cleared o
   await a.client.call('card_add', { cards: [{ code: 'f:trees:oak', detail: 'Oak Street' }] });
   await a.client.call('achievement_add', { achievements: [{ code: 'cards:trees', title: 'Arboretum set' }, { code: 'distance:100', title: '100 km' }] });
   // As the database was before: no cards_since column.
-  execSync(`${process.env.FEETS_DB} -e "ALTER TABLE users DROP COLUMN cards_since"`);
+  execSync(`${process.env.FEETS_DB} -e "ALTER TABLE users DROP COLUMN cards_since; DELETE FROM settings WHERE name = 'schema_version'"`);
   const after = (await a.client.call('cards')).body;
   assert.deepEqual(after.cards, [], 'cleared');
   assert.ok(after.since > 0, 'and counting from now');
@@ -347,7 +362,7 @@ test('cards: found by running cleared once more for one a set per run, quest and
   await a.client.call('achievement_add', { achievements: [{ code: 'cards:trees', title: 'Arboretum set' }, { code: 'cards:h77', title: 'Riverbend set' },
     { code: 'cards:creatures', title: 'Trail Creatures set' }] });
   // As before 1.18.4.
-  execSync(`${process.env.FEETS_DB} -e "DELETE FROM settings WHERE name = 'cards_per_run'"`);
+  execSync(`${process.env.FEETS_DB} -e "DELETE FROM settings WHERE name IN ('cards_per_run', 'schema_version')"`);
   const after = (await a.client.call('cards')).body;
   assert.deepEqual(after.cards.map(c => c.code).sort(), ['q:creatures:fox', 'q:legends:horseman']);
   assert.ok(Math.abs(after.since - (Date.now() - 14 * 86400000)) < 120000, 'counting from two weeks back');
@@ -360,7 +375,7 @@ test('cards: running cards found before yearly editions become editions of the y
   const a = await member();
   await a.client.call('card_add', { cards: [{ code: 'f:trees:oak', detail: 'x' }, { code: 'h:77:North', detail: 'x' },
     { code: 'h:77:North:gold', detail: 'x' }, { code: 'q:creatures:fox', detail: 'x' }] });
-  execSync(`${process.env.FEETS_DB} -e "UPDATE cards SET earned_at = '2026-10-18 12:00:00'; DELETE FROM settings WHERE name = 'cards_yearly'"`);
+  execSync(`${process.env.FEETS_DB} -e "UPDATE cards SET earned_at = '2026-10-18 12:00:00'; DELETE FROM settings WHERE name IN ('cards_yearly', 'schema_version')"`);
   const codes = (await a.client.call('cards')).body.cards.map(c => c.code).sort();
   assert.deepEqual(codes, ['f:trees:oak@2026', 'h:77:North@2026', 'h:77:North@2026:gold', 'q:creatures:fox']);
   await a.client.call('card_add', { cards: [{ code: 'f:trees:elm', detail: 'x' }] });

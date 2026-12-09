@@ -5,6 +5,12 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.33.2 — 2026-12-09
+
+- Faster requests: the database tables are checked and updated only the
+  first time a new `api.php` runs, not on every request (that took about
+  45 queries each time; now it is one).
+
 ## 1.33.1 — 2026-12-09
 
 - Strava import is ready for Strava's 64-bit activity and athlete ids

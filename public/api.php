@@ -526,117 +526,149 @@ function db(): PDO {
             $c['password'],
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
         );
-        foreach (SCHEMA as $sql) {
-            $pdo->exec($sql);
-        }
-        // Tracks uploaded before accounts existed have no owner column yet.
-        if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'user_id'")->fetch()) {
-            $pdo->exec('ALTER TABLE tracks ADD COLUMN user_id INT NULL AFTER id, ADD INDEX (user_id)');
-        }
-        // ...nor a link back to the Strava activity they were imported from.
-        if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()) {
-            $pdo->exec('ALTER TABLE tracks ADD COLUMN strava_id BIGINT UNSIGNED NULL AFTER user_id, ADD UNIQUE (user_id, strava_id)');
-        }
-        // ...nor the sport and simplified flag. Existing rows get simplified in list_tracks().
-        if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'sport'")->fetch()) {
-            $pdo->exec('ALTER TABLE tracks ADD COLUMN sport VARCHAR(40) NULL AFTER name,
-                        ADD COLUMN simplified BOOLEAN NOT NULL DEFAULT FALSE AFTER sport');
-        }
-        // View-only accounts came later too.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'read_only'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN read_only BOOLEAN NOT NULL DEFAULT FALSE AFTER is_admin,
-                        ADD COLUMN data_owner INT NULL AFTER read_only');
-            $pdo->exec('ALTER TABLE invites ADD COLUMN read_only BOOLEAN NOT NULL DEFAULT FALSE AFTER created_by');
-        }
-        // ...and unrunnable streets.
-        if (!$pdo->query("SHOW COLUMNS FROM areas LIKE 'excluded'")->fetch()) {
-            $pdo->exec('ALTER TABLE areas ADD COLUMN excluded LONGTEXT NULL AFTER data');
-        }
-        // ...and pace, time and elevation. Existing rows get them from backfill_metrics().
-        if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'metrics'")->fetch()) {
-            $pdo->exec('ALTER TABLE tracks ADD COLUMN metrics TEXT NULL AFTER track_time,
-                        ADD COLUMN profile MEDIUMTEXT NULL AFTER metrics');
-        }
-        // ...and distance goals.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'goals'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN goals TEXT NULL AFTER data_owner');
-        }
-        // ...and a home for the map.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'home'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN home TEXT NULL AFTER goals');
-        }
-        // ...and weekly quests.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'quests'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN quests TEXT NULL AFTER goals');
-        }
-        // ...and finding areas for places you run.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'area_scan'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN area_scan TEXT NULL AFTER home');
-        }
-        // ...and experience points.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'xp_since'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN xp_since TIMESTAMP NULL AFTER quests');
-        }
-        // ...and cards only from here on. Cards found before then came from
-        // every past activity: they're cleared, with the trophies for their
-        // sets (and any XP those earned), so everyone starts the collection again.
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'cards_since'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN cards_since TIMESTAMP NULL AFTER xp_since');
-            $pdo->exec('DELETE FROM cards');
-            $pdo->exec("DELETE FROM achievements WHERE code LIKE 'cards:%'");
-            $pdo->exec("DELETE FROM xp_events WHERE ref LIKE 'trophy:cards:%'");
-        }
-        // ...and cards found at most one a set per run (1.18.4): the cards found
-        // by running so far are cleared once, with their sets' trophies, and
-        // everyone's activities from the last two weeks find them again.
-        // Cards from quests and bosses stay.
-        if (!$pdo->query("SELECT 1 FROM settings WHERE name = 'cards_per_run'")->fetch()) {
-            $pdo->exec("DELETE FROM cards WHERE code LIKE 'f:%' OR code LIKE 'h:%'");
-            $sets = ['distance', 'month', 'clock', 'trees', 'birds', 'numbers', 'types', 'land'];
-            $codes = implode(', ', array_map(fn($id) => "'cards:$id'", $sets));
-            $pdo->exec("DELETE FROM achievements WHERE code LIKE 'cards:h%' OR code IN ($codes)");
-            $refs = implode(', ', array_map(fn($id) => "'trophy:cards:$id'", $sets));
-            $pdo->exec("DELETE FROM xp_events WHERE ref LIKE 'trophy:cards:h%' OR ref IN ($refs)");
-            $pdo->exec('UPDATE users SET cards_since = NOW() - INTERVAL 14 DAY');
-            $pdo->exec("INSERT INTO settings (name, value) VALUES ('cards_per_run', NOW())");
-        }
-        // ...and the one-time look back for past travels (1.19.1).
-        if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'cards_lookback'")->fetch()) {
-            $pdo->exec('ALTER TABLE users ADD COLUMN cards_lookback TIMESTAMP NULL AFTER cards_since');
-        }
-        // ...and running cards found again each year (1.19.0): the ones found so
-        // far become editions of the year they were found in.
-        if (!$pdo->query("SELECT 1 FROM settings WHERE name = 'cards_yearly'")->fetch()) {
-            $rows = $pdo->query("SELECT user_id, code, YEAR(earned_at) AS y FROM cards
-                                 WHERE (code LIKE 'f:%' OR code LIKE 'h:%') AND code NOT LIKE '%@%'")->fetchAll();
-            $rename = $pdo->prepare('UPDATE IGNORE cards SET code = ? WHERE user_id = ? AND code = ?');
-            foreach ($rows as $r) {
-                $code = $r['code'];
-                $new = substr($code, -5) === ':gold' ? substr($code, 0, -5) . '@' . $r['y'] . ':gold' : $code . '@' . $r['y'];
-                $rename->execute([$new, $r['user_id'], $code]);
+        // Creating tables and running migrations takes dozens of queries, so it
+        // only happens when api.php has changed since it last ran: the version
+        // is this file's hash, so every deploy that touches it runs it once,
+        // with no number to remember to bump. A lock keeps two requests
+        // arriving just after a deploy from migrating at the same time.
+        $version = md5_file(__FILE__);
+        if (schema_version($pdo) !== $version) {
+            $pdo->query("SELECT GET_LOCK('feets_schema', 60)");
+            try {
+                if (schema_version($pdo) !== $version) {
+                    schema_setup($pdo);
+                    $pdo->prepare("REPLACE INTO settings (name, value) VALUES ('schema_version', ?)")->execute([$version]);
+                }
+            } finally {
+                $pdo->query("SELECT RELEASE_LOCK('feets_schema')");
             }
-            $pdo->exec("INSERT INTO settings (name, value) VALUES ('cards_yearly', NOW())");
-        }
-        // ...and view links that expire.
-        if (!$pdo->query("SHOW COLUMNS FROM view_links LIKE 'expires_at'")->fetch()) {
-            $pdo->exec('ALTER TABLE view_links ADD COLUMN expires_at TIMESTAMP NULL AFTER created_at');
-        }
-        // ...and landmarks beside starting points (1.32.0).
-        if (!$pdo->query("SHOW COLUMNS FROM starts LIKE 'kind'")->fetch()) {
-            $pdo->exec("ALTER TABLE starts ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'start' AFTER user_id");
-        }
-        // ...and private routes.
-        if (!$pdo->query("SHOW COLUMNS FROM routes LIKE 'private'")->fetch()) {
-            $pdo->exec('ALTER TABLE routes ADD COLUMN private BOOLEAN NOT NULL DEFAULT FALSE AFTER data');
-        }
-        // ...and room for Strava's 64-bit ids, which may pass signed BIGINT from June 2027 (1.33.1).
-        if (!str_contains($pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()['Type'], 'unsigned')) {
-            $pdo->exec('ALTER TABLE tracks MODIFY strava_id BIGINT UNSIGNED NULL');
-            $pdo->exec('ALTER TABLE strava_accounts MODIFY athlete_id BIGINT UNSIGNED NOT NULL');
-            $pdo->exec('ALTER TABLE strava_events MODIFY owner_id BIGINT UNSIGNED NOT NULL, MODIFY object_id BIGINT UNSIGNED NOT NULL');
         }
     }
     return $pdo;
+}
+
+// The api.php hash the schema was last set up for, or null on a new database.
+function schema_version(PDO $pdo): ?string {
+    try {
+        $value = $pdo->query("SELECT value FROM settings WHERE name = 'schema_version'")->fetchColumn();
+        return $value === false ? null : $value;
+    } catch (PDOException $e) {
+        return null;  // no settings table yet
+    }
+}
+
+// Creates the tables and brings an older database up to date. Every step
+// checks first, so running it again changes nothing.
+function schema_setup(PDO $pdo): void {
+    foreach (SCHEMA as $sql) {
+        $pdo->exec($sql);
+    }
+    // Tracks uploaded before accounts existed have no owner column yet.
+    if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'user_id'")->fetch()) {
+        $pdo->exec('ALTER TABLE tracks ADD COLUMN user_id INT NULL AFTER id, ADD INDEX (user_id)');
+    }
+    // ...nor a link back to the Strava activity they were imported from.
+    if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()) {
+        $pdo->exec('ALTER TABLE tracks ADD COLUMN strava_id BIGINT UNSIGNED NULL AFTER user_id, ADD UNIQUE (user_id, strava_id)');
+    }
+    // ...nor the sport and simplified flag. Existing rows get simplified in list_tracks().
+    if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'sport'")->fetch()) {
+        $pdo->exec('ALTER TABLE tracks ADD COLUMN sport VARCHAR(40) NULL AFTER name,
+                    ADD COLUMN simplified BOOLEAN NOT NULL DEFAULT FALSE AFTER sport');
+    }
+    // View-only accounts came later too.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'read_only'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN read_only BOOLEAN NOT NULL DEFAULT FALSE AFTER is_admin,
+                    ADD COLUMN data_owner INT NULL AFTER read_only');
+        $pdo->exec('ALTER TABLE invites ADD COLUMN read_only BOOLEAN NOT NULL DEFAULT FALSE AFTER created_by');
+    }
+    // ...and unrunnable streets.
+    if (!$pdo->query("SHOW COLUMNS FROM areas LIKE 'excluded'")->fetch()) {
+        $pdo->exec('ALTER TABLE areas ADD COLUMN excluded LONGTEXT NULL AFTER data');
+    }
+    // ...and pace, time and elevation. Existing rows get them from backfill_metrics().
+    if (!$pdo->query("SHOW COLUMNS FROM tracks LIKE 'metrics'")->fetch()) {
+        $pdo->exec('ALTER TABLE tracks ADD COLUMN metrics TEXT NULL AFTER track_time,
+                    ADD COLUMN profile MEDIUMTEXT NULL AFTER metrics');
+    }
+    // ...and distance goals.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'goals'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN goals TEXT NULL AFTER data_owner');
+    }
+    // ...and a home for the map.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'home'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN home TEXT NULL AFTER goals');
+    }
+    // ...and weekly quests.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'quests'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN quests TEXT NULL AFTER goals');
+    }
+    // ...and finding areas for places you run.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'area_scan'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN area_scan TEXT NULL AFTER home');
+    }
+    // ...and experience points.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'xp_since'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN xp_since TIMESTAMP NULL AFTER quests');
+    }
+    // ...and cards only from here on. Cards found before then came from
+    // every past activity: they're cleared, with the trophies for their
+    // sets (and any XP those earned), so everyone starts the collection again.
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'cards_since'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN cards_since TIMESTAMP NULL AFTER xp_since');
+        $pdo->exec('DELETE FROM cards');
+        $pdo->exec("DELETE FROM achievements WHERE code LIKE 'cards:%'");
+        $pdo->exec("DELETE FROM xp_events WHERE ref LIKE 'trophy:cards:%'");
+    }
+    // ...and cards found at most one a set per run (1.18.4): the cards found
+    // by running so far are cleared once, with their sets' trophies, and
+    // everyone's activities from the last two weeks find them again.
+    // Cards from quests and bosses stay.
+    if (!$pdo->query("SELECT 1 FROM settings WHERE name = 'cards_per_run'")->fetch()) {
+        $pdo->exec("DELETE FROM cards WHERE code LIKE 'f:%' OR code LIKE 'h:%'");
+        $sets = ['distance', 'month', 'clock', 'trees', 'birds', 'numbers', 'types', 'land'];
+        $codes = implode(', ', array_map(fn($id) => "'cards:$id'", $sets));
+        $pdo->exec("DELETE FROM achievements WHERE code LIKE 'cards:h%' OR code IN ($codes)");
+        $refs = implode(', ', array_map(fn($id) => "'trophy:cards:$id'", $sets));
+        $pdo->exec("DELETE FROM xp_events WHERE ref LIKE 'trophy:cards:h%' OR ref IN ($refs)");
+        $pdo->exec('UPDATE users SET cards_since = NOW() - INTERVAL 14 DAY');
+        $pdo->exec("INSERT INTO settings (name, value) VALUES ('cards_per_run', NOW())");
+    }
+    // ...and the one-time look back for past travels (1.19.1).
+    if (!$pdo->query("SHOW COLUMNS FROM users LIKE 'cards_lookback'")->fetch()) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN cards_lookback TIMESTAMP NULL AFTER cards_since');
+    }
+    // ...and running cards found again each year (1.19.0): the ones found so
+    // far become editions of the year they were found in.
+    if (!$pdo->query("SELECT 1 FROM settings WHERE name = 'cards_yearly'")->fetch()) {
+        $rows = $pdo->query("SELECT user_id, code, YEAR(earned_at) AS y FROM cards
+                             WHERE (code LIKE 'f:%' OR code LIKE 'h:%') AND code NOT LIKE '%@%'")->fetchAll();
+        $rename = $pdo->prepare('UPDATE IGNORE cards SET code = ? WHERE user_id = ? AND code = ?');
+        foreach ($rows as $r) {
+            $code = $r['code'];
+            $new = substr($code, -5) === ':gold' ? substr($code, 0, -5) . '@' . $r['y'] . ':gold' : $code . '@' . $r['y'];
+            $rename->execute([$new, $r['user_id'], $code]);
+        }
+        $pdo->exec("INSERT INTO settings (name, value) VALUES ('cards_yearly', NOW())");
+    }
+    // ...and view links that expire.
+    if (!$pdo->query("SHOW COLUMNS FROM view_links LIKE 'expires_at'")->fetch()) {
+        $pdo->exec('ALTER TABLE view_links ADD COLUMN expires_at TIMESTAMP NULL AFTER created_at');
+    }
+    // ...and landmarks beside starting points (1.32.0).
+    if (!$pdo->query("SHOW COLUMNS FROM starts LIKE 'kind'")->fetch()) {
+        $pdo->exec("ALTER TABLE starts ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'start' AFTER user_id");
+    }
+    // ...and private routes.
+    if (!$pdo->query("SHOW COLUMNS FROM routes LIKE 'private'")->fetch()) {
+        $pdo->exec('ALTER TABLE routes ADD COLUMN private BOOLEAN NOT NULL DEFAULT FALSE AFTER data');
+    }
+    // ...and room for Strava's 64-bit ids, which may pass signed BIGINT from June 2027 (1.33.1).
+    if (!str_contains($pdo->query("SHOW COLUMNS FROM tracks LIKE 'strava_id'")->fetch()['Type'], 'unsigned')) {
+        $pdo->exec('ALTER TABLE tracks MODIFY strava_id BIGINT UNSIGNED NULL');
+        $pdo->exec('ALTER TABLE strava_accounts MODIFY athlete_id BIGINT UNSIGNED NOT NULL');
+        $pdo->exec('ALTER TABLE strava_events MODIFY owner_id BIGINT UNSIGNED NOT NULL, MODIFY object_id BIGINT UNSIGNED NOT NULL');
+    }
 }
 
 function read_json(): array {
