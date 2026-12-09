@@ -1,0 +1,473 @@
+// The year in review: a year's running, exploring and game in one window,
+// with a picture of it to save or share.
+//
+// Part of the page's script, split across app.js and the app-*.js files
+// (loaded in order by index.html). They share one global scope, so each can
+// use what the others declare, except while loading: code that runs at the
+// top level can only call functions from this file or the ones before it.
+
+// --- Year in review ---
+// Opened from Stats, and from a card at the top of the sidebar in December and
+// January. Everything comes from what's loaded already, except the year's XP
+// ledger (api.php's xp_year). New streets are worked out by comparing every
+// area's coverage before the year with its coverage at the end of it.
+const reviewDialog = document.getElementById('review-dialog');
+const reviewContent = document.getElementById('review-content');
+const reviewYear = document.getElementById('review-year');
+const reviewNudge = document.getElementById('review-nudge');
+let reviewToken = 0;     // bumped on each render, so a slow one that's been replaced stops
+let reviewShown = null;  // the numbers on show, for the picture
+
+const trackYear = track => (track.time ? new Date(track.time).getFullYear() : null);
+const sameYear = (stamp, year) => typeof stamp === 'string' && stamp.slice(0, 4) === String(year);
+
+// The years with activities, newest first.
+function reviewYears() {
+  return [...new Set([...loaded.values()].map(e => trackYear(e.track)).filter(Boolean))].sort((a, b) => b - a);
+}
+
+// The year to show first: last year during January, otherwise this one.
+function reviewDefaultYear(now = new Date()) {
+  return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+}
+
+async function openReview(year = reviewDefaultYear()) {
+  const years = reviewYears();
+  if (!years.length) return;
+  if (!years.includes(year)) year = years[0];
+  reviewYear.replaceChildren(...years.map(y => new Option(String(y), String(y))));
+  reviewYear.value = String(year);
+  if (!reviewDialog.open) reviewDialog.showModal();
+  await renderReview(year);
+}
+
+reviewYear.onchange = () => renderReview(Number(reviewYear.value));
+document.getElementById('review-close').onclick = () => reviewDialog.close();
+reviewDialog.addEventListener('click', e => { if (e.target === reviewDialog) reviewDialog.close(); });
+reviewDialog.addEventListener('close', () => { reviewToken++; });
+document.getElementById('review-open').onclick = () => openReview();
+
+// --- Working it out ---
+
+// Distance, time and records from Stats, and the year's months.
+function reviewRunning(year) {
+  const all = [...loaded.values()].map(e => e.track);
+  const tracks = all.filter(t => trackYear(t) === year);
+  const before = all.filter(t => trackYear(t) && trackYear(t) < year);
+  const s = Stats.summarize(tracks, new Date(year, 11, 31, 12));
+  const earlier = Stats.summarize(before, new Date(year - 1, 11, 31, 12));
+  const months = Array.from({ length: 12 }, () => ({ metres: 0, count: 0 }));
+  for (const t of tracks) {
+    if (!t.time) continue;
+    const m = months[new Date(t.time).getMonth()];
+    m.metres += t.distance;
+    m.count++;
+  }
+  // A best effort is a personal best if nothing before the year beat it.
+  const fastest = s.fastest.map(f => {
+    const old = earlier.fastest.find(e => e.metres === f.metres);
+    return { ...f, pb: !old || f.seconds < old.seconds };
+  });
+  return { tracks, stats: s, months, fastest };
+}
+
+// Streets first run that year, across every area: per street, the most any
+// one area says it gained (areas can overlap). Also the streets and
+// neighbourhoods finished that year. Works area by area, giving the page a
+// moment between, and gives up (null) if a newer render has started.
+async function reviewExploring(year, token) {
+  const counted = [...loaded.values()].map(e => e.track).filter(t => trackYear(t) && Sport.counts(t));
+  const before = counted.filter(t => trackYear(t) < year).map(t => t.segments);
+  const through = counted.filter(t => trackYear(t) <= year).map(t => t.segments);
+  const gained = new Map();  // way id -> metres
+  const doneBefore = new Set(), doneAfter = new Set();  // street keys
+  const hoodsBefore = new Set(), hoodsAfter = new Set();
+  const streetKey = g => (g.name ? `${g.cat}|${g.name}` : `way:${g.ways.join(',')}`);
+  for (const area of areas) {
+    await new Promise(resolve => setTimeout(resolve));
+    if (token !== reviewToken) return null;
+    const prep = Coverage.prepared(area);
+    const was = Coverage.compute(prep, before);
+    const now = Coverage.compute(prep, through);
+    area.data.streets.forEach((s, w) => {
+      if (prep.excluded[w]) return;
+      const metres = Math.max(0, now.fraction[w] - was.fraction[w]) * s.len;
+      if (metres > 0) gained.set(s.id, Math.max(gained.get(s.id) || 0, metres));
+    });
+    for (const [result, streets, hoods] of [[was, doneBefore, hoodsBefore], [now, doneAfter, hoodsAfter]]) {
+      const sum = Coverage.summarize(prep, result);
+      for (const g of sum.groups) if (g.done) streets.add(streetKey(g));
+      sum.byHood.forEach((tallies, i) => {
+        const all = Object.values(tallies).reduce((n, c) => n + c.streets, 0);
+        const done = Object.values(tallies).reduce((n, c) => n + c.done, 0);
+        if (all > 0 && done === all) hoods.add(area.data.hoods[i].name);
+      });
+    }
+  }
+  return {
+    metres: [...gained.values()].reduce((a, b) => a + b, 0),
+    streets: [...doneAfter].filter(k => !doneBefore.has(k)).length,
+    hoods: [...hoodsAfter].filter(h => !hoodsBefore.has(h)).sort(),
+  };
+}
+
+// Cards, trophies and the XP ledger. Null for view-only accounts, which see
+// none of it.
+async function reviewGame(year) {
+  if (readOnly()) return null;
+  const found = cards.filter(c => sameYear(c.earnedAt, year));
+  const won = trophies.filter(a => (Achievements.yearOfCode(a.code) || Number(String(a.earnedAt).slice(0, 4))) === year);
+  let xp = null;
+  try {
+    xp = await Store.xpYear(year);
+  } catch {}
+  if (!found.length && !won.length && !(xp && (xp.gained || xp.quests))) return null;
+  return {
+    cards: found.filter(c => !/^[pt]:/.test(c.code)).length,
+    countries: found.filter(c => c.code.startsWith('p:')).map(c => c.code.slice(2)),
+    towns: found.filter(c => c.code.startsWith('t:')).length,
+    trophies: won,
+    xp,
+  };
+}
+
+// --- Drawing it ---
+
+const reviewEl = (tag, className, text) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+
+function reviewSection(title, ...children) {
+  const section = reviewEl('section', 'review-section');
+  section.append(reviewEl('h3', '', title), ...children);
+  return section;
+}
+
+// Big numbers in a grid: [[value, label], ...].
+function reviewTiles(tiles) {
+  const grid = reviewEl('div', 'review-tiles');
+  for (const [value, label] of tiles) {
+    if (value === null || value === undefined) continue;
+    const tile = reviewEl('div', 'review-tile');
+    tile.append(reviewEl('strong', '', value), reviewEl('span', '', label));
+    grid.append(tile);
+  }
+  return grid;
+}
+
+// Distance per month as bars, the best month labelled; pointing at a month
+// says what it was, as the calendar does.
+function reviewMonths(months, year) {
+  const box = reviewEl('div', 'review-months');
+  const chart = reviewEl('div', 'review-bars');
+  chart.setAttribute('role', 'img');
+  const top = Math.max(...months.map(m => m.metres));
+  const name = (i, style) => new Date(year, i, 1).toLocaleDateString(undefined, { month: style });
+  const describe = (m, i) => `${name(i, 'long')}: ${statKm(m.metres)} · ${tn('{n} activity', '{n} activities', m.count)}`;
+  const readout = reviewEl('small', 'review-readout', t('Point at a month for its distance.'));
+  months.forEach((m, i) => {
+    const col = reviewEl('div', 'review-bar');
+    const bar = reviewEl('span');
+    bar.style.height = top ? `${Math.max(m.metres ? 2 : 0, (m.metres / top) * 100)}%` : '0';
+    if (m.metres === top && top > 0) {
+      col.classList.add('best');
+      col.append(reviewEl('em', '', statKm(m.metres)));
+    }
+    col.append(bar, reviewEl('small', '', name(i, 'narrow')));
+    col.title = describe(m, i);
+    col.onpointerenter = () => { readout.textContent = describe(m, i); };
+    chart.append(col);
+  });
+  chart.setAttribute('aria-label', months.map(describe).join('; '));
+  box.append(chart, readout);
+  return box;
+}
+
+// Where the year's activities were: groups of activities starting within
+// CLUSTER_KM of each other, the most distance first. A year at home with a
+// trip abroad is two groups, so neither shrinks to a dot beside the other.
+const CLUSTER_KM = 60;
+function yearClusters(tracks) {
+  const clusters = [];
+  const sorted = tracks.filter(t => t.segments.some(g => g.length)).sort((a, b) => b.distance - a.distance);
+  for (const t of sorted) {
+    const [lat, lon] = t.segments.find(g => g.length)[0];
+    const near = clusters.find(c => Math.hypot((c.lat - lat) * 111, (c.lon - lon) * 111 * Math.cos(lat * Math.PI / 180)) < CLUSTER_KM);
+    if (near) {
+      near.tracks.push(t);
+      near.metres += t.distance;
+    } else {
+      clusters.push({ lat, lon, tracks: [t], metres: t.distance });
+    }
+  }
+  return clusters.sort((a, b) => b.metres - a.metres);
+}
+
+// A group's flag, if feets has looked up where one of its runs started.
+function clusterFlag(cluster) {
+  for (const t of cluster.tracks) {
+    const sq = placeSquare(t);
+    const place = sq && placeCache[sq.key];
+    if (place && place.cc) return Cards.flag(place.cc);
+  }
+  return '';
+}
+
+// Draws tracks as glowing lines into the box { x, y, w, h } of ctx, framed on
+// the middle of their points (so a stray start or GPS jump doesn't shrink the rest).
+function drawLines(ctx, tracks, box, { pad = 24, width = 2, color = '255, 170, 60' } = {}) {
+  const points = tracks.flatMap(t => t.segments.flat());
+  if (!points.length) return;
+  const sorted = k => points.map(p => p[k]).sort((a, b) => a - b);
+  const lats = sorted(0), lons = sorted(1);
+  const at = (list, q) => list[Math.min(list.length - 1, Math.floor(q * list.length))];
+  const [s, n, w, e] = [at(lats, 0.02), at(lats, 0.98), at(lons, 0.02), at(lons, 0.98)];
+  const kx = Math.cos(((s + n) / 2) * Math.PI / 180);
+  // Never zoomed in past a few hundred metres.
+  const spanX = Math.max((e - w) * kx, 0.004), spanY = Math.max(n - s, 0.004);
+  const scale = Math.min((box.w - 2 * pad) / spanX, (box.h - 2 * pad) / spanY);
+  const cx = (w + e) / 2, cy = (s + n) / 2;
+  const x = lon => box.x + box.w / 2 + (lon - cx) * kx * scale;
+  const y = lat => box.y + box.h / 2 - (lat - cy) * scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(box.x, box.y, box.w, box.h);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [alpha, lineWidth] of [[0.08, width * 4], [0.6, width]]) {
+    ctx.strokeStyle = `rgba(${color}, ${alpha})`;
+    ctx.lineWidth = lineWidth;
+    for (const t of tracks) {
+      for (const seg of t.segments) {
+        if (seg.length < 2) continue;
+        ctx.beginPath();
+        seg.forEach(([lat, lon], i) => (i ? ctx.lineTo(x(lon), y(lat)) : ctx.moveTo(x(lon), y(lat))));
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// The year's lines on a canvas: where most of the distance was, filling it,
+// and up to two other places in small panels in the bottom corner.
+function drawYearLines(canvas, tracks, { pad = 24, width = 2 } = {}) {
+  const ctx = canvas.getContext('2d');
+  const [home, ...away] = yearClusters(tracks);
+  if (!home) return;
+  drawLines(ctx, home.tracks, { x: 0, y: 0, w: canvas.width, h: canvas.height }, { pad, width });
+  const size = Math.round(Math.min(canvas.height * 0.34, canvas.width * 0.24));
+  const gap = Math.round(size * 0.08);
+  away.slice(0, 2).forEach((c, i) => {
+    const box = { x: canvas.width - (size + gap) * (i + 1), y: canvas.height - size - gap, w: size, h: size };
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.85)';
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+    drawLines(ctx, c.tracks, box, { pad: Math.round(size * 0.12), width: Math.max(1, width * 0.8) });
+    const flag = clusterFlag(c);
+    if (flag) {
+      ctx.font = `${Math.round(size * 0.14)}px system-ui, sans-serif`;
+      ctx.fillText(flag, box.x + gap * 0.8, box.y + gap * 0.8 + size * 0.12);
+    }
+  });
+}
+
+async function renderReview(year) {
+  const token = ++reviewToken;
+  const run = reviewRunning(year);
+  const s = run.stats;
+  document.getElementById('review-title').textContent = t('Your {year} in feets', { year });
+  reviewShown = { year, run, exploring: null, game: null };
+
+  const lines = reviewEl('canvas', 'review-lines');
+  lines.width = 900;
+  lines.height = 420;
+  drawYearLines(lines, run.tracks, { width: 1.6 });
+
+  const headline = reviewTiles([
+    [statKm(s.metres), t('distance')],
+    [s.count.toLocaleString(), tn('activity', 'activities', s.count)],
+    [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
+    [s.moving ? hours(s.moving.seconds) : null, t('moving')],
+    [s.climb ? Units.height(s.climb.metres) : null, t('climbed')],
+    [s.streaks.longest.days > 1 ? tn('{n} day', '{n} days', s.streaks.longest.days) : null, t('longest run of days')],
+  ]);
+
+  const records = reviewEl('ul', 'review-list');
+  const item = (label, value, note) => {
+    const li = reviewEl('li');
+    li.append(reviewEl('span', '', label), reviewEl('strong', '', value));
+    if (note) li.append(reviewEl('small', '', note));
+    records.append(li);
+  };
+  const date = d => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (s.longestTrack) item(t('Longest'), statKm(s.longestTrack.distance), [s.longestTrack.name, s.longestTrack.time && date(s.longestTrack.time)].filter(Boolean).join(' · '));
+  if (s.bestWeek) item(t('Best week'), statKm(s.bestWeek.metres), t('week of {date}', { date: s.bestWeek.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }) }));
+  if (s.bestMonth) item(t('Best month'), statKm(s.bestMonth.metres), new Date(year, Number(s.bestMonth.month.slice(5)) - 1, 1).toLocaleDateString(undefined, { month: 'long' }));
+  for (const f of run.fastest) item(effortLabel(f.metres), clock(f.seconds), (f.pb ? '🏅 ' + t('personal best') + ' · ' : '') + date(f.track.time));
+  for (const x of s.byType.length > 1 ? s.byType : []) item(x.sport ? sportLabel(x.sport) : t('Other'), statKm(x.metres), tn('{n} activity', '{n} activities', x.count));
+
+  const exploring = reviewSection(t('Exploring'), areas.length ? reviewEl('p', 'review-wait', t('Working out your new streets…'))
+    : reviewEl('p', 'review-note', t('Add an area in Road Fill to see your new streets here.')));
+  const game = reviewSection(t('The game'), reviewEl('p', 'review-wait', t('Counting…')));
+  if (readOnly()) game.remove();
+
+  reviewContent.replaceChildren(
+    lines,
+    headline,
+    reviewSection(t('Month by month'), reviewMonths(run.months, year)),
+    reviewSection(t('Records'), records),
+    exploring,
+    game,
+  );
+  reviewContent.scrollTop = 0;
+
+  const [explored, played] = await Promise.all([areas.length ? reviewExploring(year, token) : null, reviewGame(year)]);
+  if (token !== reviewToken) return;
+  reviewShown.exploring = explored;
+  reviewShown.game = played;
+  if (explored) {
+    const hoods = explored.hoods.length ? reviewEl('p', 'review-note', t('Finished: {names}', { names: explored.hoods.join(', ') })) : '';
+    exploring.replaceChildren(exploring.firstChild, reviewTiles([
+      [statKm(explored.metres), t('of new street')],
+      [explored.streets.toLocaleString(), tn('street finished', 'streets finished', explored.streets)],
+      [explored.hoods.length.toLocaleString(), tn('neighbourhood finished', 'neighbourhoods finished', explored.hoods.length)],
+    ]), hoods);
+  } else if (areas.length) {
+    exploring.remove();
+  }
+  if (played) {
+    const x = played.xp;
+    const levels = x && Xp.level(x.end).level - Xp.level(x.before).level;
+    const tiles = reviewTiles([
+      [x && x.gained ? `+${x.gained.toLocaleString()}` : null, t('XP earned')],
+      [x && levels > 0 ? `${Xp.level(x.before).level} → ${Xp.level(x.end).level}` : null, t('level')],
+      [x && x.quests ? x.quests.toLocaleString() : null, tn('quest done', 'quests done', x ? x.quests : 0)],
+      [x && x.bosses ? x.bosses.toLocaleString() : null, tn('boss beaten', 'bosses beaten', x ? x.bosses : 0)],
+      [x && x.expeditions ? x.expeditions.toLocaleString() : null, tn('expedition', 'expeditions', x ? x.expeditions : 0)],
+      [x && x.streakWeeks ? x.streakWeeks.toLocaleString() : null, tn('week with new streets', 'weeks with new streets', x ? x.streakWeeks : 0)],
+      [played.cards ? played.cards.toLocaleString() : null, tn('card found', 'cards found', played.cards)],
+      [played.trophies.length ? played.trophies.length.toLocaleString() : null, tn('trophy', 'trophies', played.trophies.length)],
+    ]);
+    const notes = [];
+    if (played.countries.length || played.towns) {
+      notes.push(reviewEl('p', 'review-note', [
+        played.countries.length && `${played.countries.map(Cards.flag).join(' ')} ${tn('{n} new country', '{n} new countries', played.countries.length)}`,
+        played.towns && tn('{n} new town', '{n} new towns', played.towns),
+      ].filter(Boolean).join(' · ')));
+    }
+    if (played.trophies.length) {
+      notes.push(reviewEl('p', 'review-note', played.trophies.slice(0, 6).map(a => `🏆 ${a.title}`).join(' · ')
+        + (played.trophies.length > 6 ? ' ' + t('and {n} more', { n: played.trophies.length - 6 }) : '')));
+    }
+    game.replaceChildren(game.firstChild, tiles, ...notes);
+  } else {
+    game.remove();
+  }
+}
+
+// --- The picture ---
+// A portrait PNG: the year's lines, the year, and its biggest numbers. Always
+// dark, whatever the page's theme, so it looks the same wherever it goes.
+function reviewPicture() {
+  const { year, run, exploring, game } = reviewShown;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  sky.addColorStop(0, '#14161c');
+  sky.addColorStop(1, '#0b0c10');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const art = document.createElement('canvas');
+  art.width = 1080;
+  art.height = 760;
+  drawYearLines(art, run.tracks, { pad: 60, width: 2.4 });
+  ctx.drawImage(art, 0, 40);
+
+  const font = (size, weight = 600) => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(96, 800);
+  ctx.fillText(String(year), 72, 900);
+  const yearWidth = ctx.measureText(String(year)).width;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.font = font(36, 500);
+  ctx.fillText(t('in feets'), 72 + yearWidth + 24, 900);
+
+  const s = run.stats;
+  const numbers = [
+    [statKm(s.metres), t('distance')],
+    [s.count.toLocaleString(), tn('activity', 'activities', s.count)],
+    exploring && exploring.metres ? [statKm(exploring.metres), t('of new street')] : [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
+    game && game.xp && game.xp.gained ? [`+${game.xp.gained.toLocaleString()}`, t('XP earned')] : s.climb ? [Units.height(s.climb.metres), t('climbed')] : null,
+  ].filter(Boolean);
+  numbers.forEach(([value, label], i) => {
+    const x = 72 + (i % 2) * 480, y = 1030 + Math.floor(i / 2) * 150;
+    ctx.fillStyle = '#ffb347';
+    ctx.font = font(64, 800);
+    ctx.fillText(value, x, y);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.font = font(30, 500);
+    ctx.fillText(label, x, y + 44);
+  });
+  // The site's own name, from feets-config.php (see app-start.js), when it has one.
+  if (document.title && document.title !== 'feets') {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    ctx.font = font(26, 500);
+    ctx.fillText(document.title, 72, 1300);
+  }
+  return canvas;
+}
+
+document.getElementById('review-image').onclick = async () => {
+  if (!reviewShown) return;
+  const blob = await new Promise(resolve => reviewPicture().toBlob(resolve, 'image/png'));
+  if (!blob) return;
+  const file = new File([blob], `feets-${reviewShown.year}.png`, { type: 'image/png' });
+  // Phones: the share sheet. Elsewhere, a download.
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ files: [file], title: t('Your {year} in feets', { year: reviewShown.year }) });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// --- The card in December and January ---
+// At the top of the sidebar, once there are activities that year, until it's
+// opened or put away (remembered per year, in this browser).
+function updateReviewNudge(now = new Date()) {
+  const month = now.getMonth();
+  const year = month === 0 ? now.getFullYear() - 1 : now.getFullYear();
+  let dismissed = null;
+  try { dismissed = localStorage.getItem('feets-review-seen'); } catch {}
+  const show = (month === 11 || month === 0) && Boolean(currentUser) && !publicView()
+    && dismissed !== String(year) && reviewYears().includes(year);
+  reviewNudge.hidden = !show;
+  if (show) document.getElementById('review-nudge-title').textContent = t('Your {year} in feets', { year });
+}
+
+const forgetNudge = () => {
+  try { localStorage.setItem('feets-review-seen', String(reviewDefaultYear())); } catch {}
+  reviewNudge.hidden = true;
+};
+document.getElementById('review-nudge-open').onclick = () => {
+  forgetNudge();
+  openReview();
+};
+document.getElementById('review-nudge-close').onclick = forgetNudge;

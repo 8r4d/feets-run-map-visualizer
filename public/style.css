@@ -4081,3 +4081,231 @@ body.race-page {
 .quest-card small {
   color: var(--muted);
 }
+
+/* Year in review (app-review.js): a card in the sidebar in December and
+   January, and a window like Help's, wider, with the year's numbers. */
+#review-nudge {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-color: var(--primary);
+}
+
+#review-nudge[hidden] {
+  display: none;
+}
+
+#review-nudge h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+#review-nudge p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.review-nudge-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#review-nudge-open {
+  padding: 7px 14px;
+  font: inherit;
+  font-weight: 600;
+}
+
+#review-open {
+  display: block;
+  margin-top: 8px;
+}
+
+#review-dialog {
+  color: var(--text);
+  background: var(--surface);
+  display: none;
+  width: min(860px, calc(100vw - 24px));
+  max-height: min(92vh, 1000px);
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+#review-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#review-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.review-head {
+  flex-wrap: wrap;
+}
+
+.review-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#review-content {
+  overflow-y: auto;
+  padding: 0 20px 24px;
+}
+
+/* The year's lines: always on the dark, as in the picture. */
+.review-lines {
+  display: block;
+  width: calc(100% + 40px);
+  margin: 0 -20px 16px;
+  aspect-ratio: 900 / 420;
+  height: auto;
+  background: linear-gradient(#14161c, #0b0c10);
+}
+
+.review-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.review-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border-radius: 8px;
+}
+
+.review-tile strong {
+  font-size: 24px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-tile span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.review-section h3 {
+  margin: 22px 0 10px;
+  font-size: 15px;
+}
+
+.review-wait,
+.review-note {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.review-wait {
+  color: var(--muted);
+}
+
+/* Distance per month: one hue, thin bars rounded at the top, the best labelled. */
+.review-bars {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  height: 150px;
+  padding-top: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 100%;
+  cursor: default;
+}
+
+.review-bar span {
+  width: min(28px, 70%);
+  background: var(--cal-2);
+  border-radius: 4px 4px 0 0;
+}
+
+.review-bar.best span {
+  background: var(--cal-3);
+}
+
+.review-bar:hover span {
+  outline: 2px solid var(--text-3);
+  outline-offset: 1px;
+}
+
+.review-bar em {
+  position: absolute;
+  top: -18px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.review-bar small {
+  position: absolute;
+  bottom: -20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.review-readout {
+  display: block;
+  margin-top: 26px;
+  color: var(--muted);
+}
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.review-list li {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) auto 1fr;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-list li span {
+  color: var(--text-2);
+}
+
+.review-list li strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.review-list li small {
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .review-list li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .review-list li small {
+    grid-column: 1 / -1;
+  }
+
+  .review-tile strong {
+    font-size: 20px;
+  }
+}

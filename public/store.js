@@ -160,6 +160,8 @@ const Store = (() => {
     // Experience points: { since (Unix ms), total, recent: [{ kind, points, detail, earnedAt }], refs,
     // idle: { ref: points } }.
     xp: () => json('GET', '?action=xp'),
+    // One year of the XP ledger, for the year in review.
+    xpYear: year => json('GET', `?action=xp_year&year=${year}`),
     // events: [{ kind, ref, track?, points, detail }]; retract: idle refs to take back.
     // Resolves as xp() does, plus added: [refs].
     addXp: (events, retract = []) => json('POST', '?action=xp_add', { events, retract }),

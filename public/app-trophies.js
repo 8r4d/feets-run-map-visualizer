@@ -112,14 +112,16 @@ function homeBase(tracks) {
 const PLACE_LOOKUPS = 10;
 let placeCache = {};
 try { placeCache = JSON.parse(localStorage.getItem('feets-places')) || {}; } catch {}
+// The ~5 km square a run starts in, which places are looked up and kept by.
+const placeSquare = t => {
+  const at = t.segments.find(g => g.length)?.[0];
+  return at ? { at, key: `${Math.round(at[0] / 0.05)},${Math.round(at[1] / 0.05)}` } : null;
+};
 // limit: new squares to look up this time; progress(done, of) as it goes.
 // Resolves to the map, with .complete false if some runs were left for later.
 async function runPlaces(tracks, { limit = PLACE_LOOKUPS, progress = () => {} } = {}) {
   const out = new Map();
-  const squareOf = t => {
-    const at = t.segments.find(g => g.length)?.[0];
-    return at ? { at, key: `${Math.round(at[0] / 0.05)},${Math.round(at[1] / 0.05)}` } : null;
-  };
+  const squareOf = placeSquare;
   const missing = new Set(tracks.map(squareOf).filter(sq => sq && !(sq.key in placeCache)).map(sq => sq.key));
   let asked = 0, busy = false;
   out.complete = true;

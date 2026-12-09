@@ -1081,4 +1081,5 @@ function renderList() {
       + (metricsLeft ? ' · ' + t('working out pace and climb, {n} to go', { n: metricsLeft }) : '');
   renderGoals();
   updateWelcome();
+  updateReviewNudge();
 }

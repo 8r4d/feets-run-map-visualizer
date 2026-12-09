@@ -5,6 +5,21 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.34.0 — 2026-12-09
+
+- Year in review: your year in feets in one window, from *Your year in
+  review* under Stats, or the card at the top of the sidebar in December and
+  January. Distance, activities, active days, time and climb; month by month;
+  records, with the best efforts that were personal bests; the streets and
+  neighbourhoods you ran for the first time or finished; and the game: XP and
+  levels, quests, bosses, expeditions, cards, trophies and new countries and
+  towns. Pick any year with activities.
+- *Save image* makes a picture of the year to keep or post: its routes drawn
+  as glowing lines, with its biggest numbers. On a phone it opens the share
+  sheet. A year in more than one place (home and a trip abroad) shows the
+  place with the most distance large, and up to two others in small panels
+  in the corner, with their flags.
+
 ## 1.33.5 — 2026-12-09
 
 - French, Japanese and Chinese now cover the messages feets shows as you use

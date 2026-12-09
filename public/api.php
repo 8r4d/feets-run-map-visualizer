@@ -154,6 +154,8 @@
 //                                            account's XP started counting, set on the first call; recent: the
 //                                            last few events; refs: every ref in the ledger, so they aren't sent
 //                                            again; idle: {ref: points} of the idle days kept
+//   GET  api.php?action=xp_year&year=Y      {year, before, end, gained, lost, quests, bosses, expeditions, yearly,
+//                                            streakWeeks}: the ledger for one year, for the year in review
 //   POST api.php?action=xp_add               {events: [{kind, ref, track?, points, detail}], retract?: [refs]}; refs
 //                                            already in the ledger are ignored. Losses (idle, missed) have points
 //                                            from -1000 to 0; retract takes back idle days that weren't idle after
@@ -2968,6 +2970,35 @@ function xp(int $userId, array $added = []): array {
             'refs' => array_column($all, 'ref'), 'idle' => (object) $idle, 'added' => $added];
 }
 
+// The XP ledger for one year, for the year in review: the total before it and
+// at its end (for the levels), what it gained and lost, and how many quests,
+// bosses, expeditions, yearly quests and streak weeks it holds (told apart by
+// their refs: see xp.js). Years go by the server's clock.
+function xp_year(int $userId, int $year): array {
+    if ($year < 2000 || $year > 2100) {
+        fail('Not a year', 400);
+    }
+    $stmt = db()->prepare(
+        "SELECT COALESCE(SUM(CASE WHEN earned_at < ? THEN points END), 0) AS before_total,
+                COALESCE(SUM(CASE WHEN earned_at < ? THEN points END), 0) AS end_total,
+                COALESCE(SUM(CASE WHEN earned_at >= ? AND earned_at < ? AND points > 0 THEN points END), 0) AS gained,
+                COALESCE(SUM(CASE WHEN earned_at >= ? AND earned_at < ? AND points < 0 THEN points END), 0) AS lost,
+                COUNT(CASE WHEN earned_at >= ? AND earned_at < ? AND ref LIKE 'quest:%' THEN 1 END) AS quests,
+                COUNT(CASE WHEN earned_at >= ? AND earned_at < ? AND ref LIKE 'boss:%' THEN 1 END) AS bosses,
+                COUNT(CASE WHEN earned_at >= ? AND earned_at < ? AND ref LIKE 'exp:%' THEN 1 END) AS expeditions,
+                COUNT(CASE WHEN earned_at >= ? AND earned_at < ? AND ref LIKE 'year:%' THEN 1 END) AS yearly,
+                COUNT(CASE WHEN earned_at >= ? AND earned_at < ? AND ref LIKE 'streak:%' THEN 1 END) AS streak_weeks
+         FROM xp_events WHERE user_id = ?"
+    );
+    $from = "$year-01-01 00:00:00";
+    $to = ($year + 1) . '-01-01 00:00:00';
+    $stmt->execute([$from, $to, ...array_merge(...array_fill(0, 7, [$from, $to])), $userId]);
+    $row = array_map('intval', $stmt->fetch());
+    return ['year' => $year, 'before' => $row['before_total'], 'end' => $row['end_total'], 'gained' => $row['gained'],
+            'lost' => $row['lost'], 'quests' => $row['quests'], 'bosses' => $row['bosses'], 'expeditions' => $row['expeditions'],
+            'yearly' => $row['yearly'], 'streakWeeks' => $row['streak_weeks']];
+}
+
 function add_xp(int $userId, array $b): array {
     $insert = db()->prepare('INSERT IGNORE INTO xp_events (user_id, ref, kind, track_id, points, detail) VALUES (?, ?, ?, ?, ?, ?)');
     $owns = db()->prepare('SELECT 1 FROM tracks WHERE id = ? AND user_id = ?');
@@ -3640,6 +3671,8 @@ if ($method === 'POST' && $action === 'invite') {
     send_json(cards_looked_back($userId));
 } elseif ($method === 'GET' && $action === 'xp') {
     send_json(xp($userId));
+} elseif ($method === 'GET' && $action === 'xp_year') {
+    send_json(xp_year($userId, (int) ($_GET['year'] ?? 0)));
 } elseif ($method === 'POST' && $action === 'xp_add') {
     send_json(add_xp($userId, read_json()));
 } elseif ($method === 'POST' && $action === 'strava_auto_on') {

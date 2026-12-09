@@ -290,6 +290,7 @@ load quickly. The original GPX is kept for the ↓ download.
 | `public/app-account.js` | Accounts, login, Strava, admin, virtual races and Help. |
 | `public/app-tools.js` | Street maps for places you run, GPS art, ghost races and segments. |
 | `public/app-quests.js` | Streaks, weekly quests and XP. |
+| `public/app-review.js` | The year in review, and its picture. |
 | `public/app-start.js` | Startup, run last. |
 | `public/gpx.js`      | Parses GPX tracks, routes and waypoints in the browser, and works out distance. |
 | `public/convert.js`  | Turns FIT and TCX files (and gzipped ones) into GPX before they're uploaded. |

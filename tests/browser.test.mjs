@@ -585,6 +585,93 @@ test('notes: dated entries on an activity and a map note, all in the Notebook', 
   await page.eval(`Promise.all(notes.map(n => Store.deleteNote(n.id))).then(loadNotes)`);
 });
 
+test('year in review: the year\'s numbers, months, records and a picture; the card in December', { skip }, async () => {
+  await page.eval(`document.getElementById('stats-box').open = true; document.getElementById('review-open').click()`);
+  await page.waitFor(`document.getElementById('review-dialog').open && document.querySelectorAll('.review-tile').length >= 3`, { what: 'the review' });
+  const year = Number(await page.eval(`document.getElementById('review-year').value`));
+  const want = await page.eval(`[...loaded.values()].filter(e => trackYear(e.track) === ${year}).length`);
+  const tiles = await page.eval(`[...document.querySelectorAll('.review-tiles')[0].children].map(el => el.textContent)`);
+  assert.ok(tiles.some(text => text.startsWith(String(want)) && /activit/.test(text)), `${want} activities in ${tiles.join(' | ')}`);
+  assert.equal(await page.eval(`document.querySelectorAll('.review-bar').length`), 12, 'a bar for each month');
+  assert.equal(await page.eval(`document.querySelectorAll('.review-bar.best').length`), 1, 'the best month labelled');
+  await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'the new streets and the game, worked out' });
+  await snap('review');
+  // The picture: a portrait PNG with something drawn in it.
+  const size = await page.eval(`(() => { const c = reviewPicture(); return [c.width, c.height, c.toDataURL('image/png').length]; })()`);
+  assert.deepEqual(size.slice(0, 2), [1080, 1350]);
+  assert.ok(size[2] > 20000, `an image with lines and numbers (${size[2]} bytes)`);
+  if (process.env.FEETS_SCREENSHOTS) {
+    const png = await page.eval(`reviewPicture().toDataURL('image/png')`);
+    fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, 'review-picture.png'), Buffer.from(png.split(',')[1], 'base64'));
+    await page.eval(`document.getElementById('review-content').scrollTop = 99999`);
+    await snap('review-end');
+  }
+  await page.eval(`document.getElementById('review-close').click()`);
+  // The card at the top of the sidebar: in December, until put away.
+  await page.eval(`localStorage.removeItem('feets-review-seen'); updateReviewNudge(new Date(${year}, 11, 5))`);
+  assert.equal(await page.eval(`document.getElementById('review-nudge').hidden`), false, 'shown in December');
+  await page.eval(`updateReviewNudge(new Date(${year}, 6, 5))`);
+  assert.equal(await page.eval(`document.getElementById('review-nudge').hidden`), true, 'not in July');
+  await page.eval(`updateReviewNudge(new Date(${year}, 11, 5)); document.getElementById('review-nudge-close').click(); updateReviewNudge(new Date(${year}, 11, 5))`);
+  assert.equal(await page.eval(`document.getElementById('review-nudge').hidden`), true, 'put away');
+});
+
+test('year in review: new streets are the ones first run that year, and what it finished', { skip }, async () => {
+  // Two streets in one neighbourhood; one run along each, a year apart.
+  const result = await page.eval(`(async () => {
+    const line = lat => Array.from({ length: 30 }, (_, i) => [lat, -113.499 + i * 0.0003]);
+    const street = (id, name, lat) => ({ id, name, cat: 'road', hood: 0, len: 570, runs: [[[lat, -113.499], [lat, -113.4903]]] });
+    const area = { id: -1, osmId: -1, name: 'Test', excluded: [], data: { boundary: [[[53.5, -113.5], [53.5, -113.49], [53.51, -113.49], [53.51, -113.5]]],
+      hoods: [{ name: 'Test Hood' }], streets: [street(1, 'First Street', 53.501), street(2, 'Second Street', 53.503)] } };
+    const run = (id, time, lat) => ({ track: { id, name: 'r' + id, time, distance: 570, sport: 'Run', metrics: null, segments: [line(lat)] } });
+    const saved = [areas, new Map(loaded)];
+    areas = [area];
+    loaded.clear();
+    loaded.set(-1, run(-1, '2025-06-01T10:00:00Z', 53.501));
+    loaded.set(-2, run(-2, '2026-06-01T10:00:00Z', 53.503));
+    try {
+      return await reviewExploring(2026, reviewToken);
+    } finally {
+      areas = saved[0];
+      loaded.clear();
+      for (const [k, v] of saved[1]) loaded.set(k, v);
+    }
+  })()`);
+  assert.ok(Math.abs(result.metres - 570) < 60, `about the second street's length new: ${result.metres}`);
+  assert.equal(result.streets, 1, 'only the second street finished this year');
+  assert.deepEqual(result.hoods, ['Test Hood'], 'the neighbourhood finished this year');
+});
+
+test('year in review: a year in two countries draws home large, and the trip in its own corner', { skip }, async () => {
+  const result = await page.eval(`(() => {
+    // A loop of ~1 km around a point: n points on a circle.
+    const loop = (lat, lon, id, metres) => ({ id, distance: metres, segments: [Array.from({ length: 60 }, (_, i) => {
+      const a = i / 59 * 2 * Math.PI;
+      return [lat + Math.sin(a) * 0.004, lon + Math.cos(a) * 0.006];
+    })] });
+    const tracks = [loop(53.54, -113.49, 1, 12000), loop(53.545, -113.5, 2, 8000), loop(9.93, -84.08, 3, 5000)];  // Edmonton, and San José
+    const clusters = yearClusters(tracks);
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 420;
+    drawYearLines(canvas, tracks);
+    // Where the lines are lit, in the main view (left of the corner panel) and in the panel.
+    const { data } = canvas.getContext('2d').getImageData(0, 0, 900, 420);
+    let minX = 900, maxX = 0, minY = 420, maxY = 0, panel = 0;
+    const size = Math.round(Math.min(420 * 0.34, 900 * 0.24));
+    for (let y = 0; y < 420; y++) for (let x = 0; x < 900; x++) {
+      if (data[(y * 900 + x) * 4] < 120) continue;
+      if (x > 900 - size - 12 && y > 420 - size - 12) { panel++; continue; }
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    return { clusters: clusters.map(c => c.tracks.length), width: maxX - minX, height: maxY - minY, panel, png: canvas.toDataURL('image/png') };
+  })()`);
+  assert.deepEqual(result.clusters, [2, 1], 'home (two runs) first, then the trip');
+  assert.ok(result.height > 250, `home fills the frame, not a dot: ${result.width}×${result.height} px`);
+  assert.ok(result.panel > 200, `the trip is drawn in its corner panel (${result.panel} lit px)`);
+  if (process.env.FEETS_SCREENSHOTS) fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, 'review-two-places.png'), Buffer.from(result.png.split(',')[1], 'base64'));
+});
+
 test('in French: the summary, Stats and track popups are translated', { skip }, async () => {
   await page.eval(`localStorage.setItem('feets-lang', 'fr'); localStorage.setItem('feets-mode', 'tracks')`);
   await page.reload();

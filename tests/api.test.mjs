@@ -577,6 +577,29 @@ test('XP: a start date, a ledger that counts each thing once, and deletes take p
   await b.client.call('delete', {}, `&id=${other.id}`);
 });
 
+test('XP for one year, for the year in review: gains, losses, quests, bosses and the totals either side', async () => {
+  const { client, username } = await member();
+  await client.call('xp');
+  await client.call('xp_add', { events: [
+    { kind: 'quest', ref: 'quest:2025-12-01:any', points: 50 },
+    { kind: 'quest', ref: 'quest:2026-03-02:any', points: 50 },
+    { kind: 'quest', ref: 'quest:2026-03-02:area', points: 50 },
+    { kind: 'quest', ref: 'boss:2026-03', points: 200 },
+    { kind: 'quest', ref: 'exp:1767000000000', points: 50 },
+    { kind: 'quest', ref: 'year:2026', points: 200 },
+    { kind: 'streak', ref: 'streak:2026-03-02', points: 25 },
+    { kind: 'missed', ref: 'missed:2026-03-02:street', points: -20 },
+  ] });
+  // As if each was earned when its ref says.
+  execSync(`${process.env.FEETS_DB} -e "UPDATE xp_events x JOIN users u ON u.id = x.user_id SET x.earned_at = IF(x.ref LIKE '%2025%', '2025-12-03 10:00:00', '2026-03-04 10:00:00') WHERE u.username = '${username}'"`);
+  const { body } = await client.call('xp_year', undefined, '&year=2026');
+  assert.deepEqual(body, { year: 2026, before: 50, end: 605, gained: 575, lost: -20, quests: 2, bosses: 1, expeditions: 1, yearly: 1, streakWeeks: 1 });
+  assert.equal((await client.call('xp_year', undefined, '&year=2025')).body.quests, 1);
+  assert.equal((await client.call('xp_year', undefined, '&year=12')).status, 400);
+  const { client: viewer } = await member({ viewer: true });
+  assert.equal((await viewer.call('xp_year', undefined, '&year=2026')).status, 403, 'private, like the rest of XP');
+});
+
 test('XP is private: view-only accounts and view links get none', async () => {
   const { client } = await member({ viewer: true });
   assert.equal((await client.call('xp')).status, 403);
