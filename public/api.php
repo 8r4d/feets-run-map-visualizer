@@ -1632,6 +1632,13 @@ function download_gpx(int $userId, int $id): void {
 // --- Strava ---
 // OAuth2 docs: https://developers.strava.com/docs/authentication/
 
+// A Strava URL. 'api_base' in the config's 'strava' settings points feets at
+// another server instead, for the tests (see tests/strava.test.mjs).
+function strava_url(string $path): string {
+    global $config;
+    return rtrim((string) ($config['strava']['api_base'] ?? 'https://www.strava.com'), '/') . $path;
+}
+
 function strava_config(): ?array {
     global $config;
     $s = $config['strava'] ?? [];
@@ -1741,7 +1748,7 @@ function strava_connect(int $userId): void {
         'httponly' => true,
         'samesite' => 'Lax',  // must survive the redirect back from strava.com
     ]);
-    redirect('https://www.strava.com/oauth/authorize?' . http_build_query([
+    redirect(strava_url('/oauth/authorize?') . http_build_query([
         'client_id' => $strava['client_id'],
         'redirect_uri' => app_url('api.php?action=strava_callback'),
         'response_type' => 'code',
@@ -1780,7 +1787,7 @@ function strava_callback(): void {
     }
 
     $strava = strava_config();
-    [$status, $token] = strava_http('POST', 'https://www.strava.com/oauth/token', [
+    [$status, $token] = strava_http('POST', strava_url('/oauth/token'), [
         'client_id' => $strava['client_id'],
         'client_secret' => $strava['client_secret'],
         'code' => $_GET['code'] ?? '',
@@ -1821,7 +1828,7 @@ function strava_account(int $userId): array {
     }
     if ($account['expires_at'] < time() + 300) {
         $strava = strava_config();
-        [$status, $token] = strava_http('POST', 'https://www.strava.com/oauth/token', [
+        [$status, $token] = strava_http('POST', strava_url('/oauth/token'), [
             'client_id' => $strava['client_id'],
             'client_secret' => $strava['client_secret'],
             'grant_type' => 'refresh_token',
@@ -1842,7 +1849,7 @@ function strava_account(int $userId): array {
 }
 
 function strava_api(array $account, string $path, array $params = []): array {
-    [$status, $data] = strava_http('GET', 'https://www.strava.com/api/v3' . $path, $params,
+    [$status, $data] = strava_http('GET', strava_url('/api/v3' . $path), $params,
         ['Authorization: Bearer ' . $account['access_token']]);
     if ($status === 401) {
         strava_forget((int) $account['user_id']);
@@ -2091,7 +2098,7 @@ function strava_disconnect(int $userId): array {
         // Revoking the refresh token also revokes its access tokens. A failure here
         // isn't fatal: the user can also remove feets under My Apps on Strava.
         try {
-            strava_http('POST', 'https://www.strava.com/oauth/revoke',
+            strava_http('POST', strava_url('/oauth/revoke'),
                 ['token' => $refreshToken, 'token_type_hint' => 'refresh_token'],
                 ['Authorization: Basic ' . base64_encode($strava['client_id'] . ':' . $strava['client_secret'])]);
         } catch (RuntimeException $e) {
@@ -2259,14 +2266,14 @@ function strava_auto_on(array $user, array $b): array {
     $callback = rtrim($site, '/') . '/strava-webhook.php';
     $credentials = ['client_id' => $strava['client_id'], 'client_secret' => $strava['client_secret']];
     // Strava calls the callback URL to check it before answering this request.
-    [$status, $data] = strava_http('POST', 'https://www.strava.com/api/v3/push_subscriptions',
+    [$status, $data] = strava_http('POST', strava_url('/api/v3/push_subscriptions'),
         $credentials + ['callback_url' => $callback, 'verify_token' => strava_webhook_token()]);
     if (($status === 200 || $status === 201) && isset($data['id'])) {
         set_setting('strava_subscription_id', (string) $data['id']);
         return ['ok' => true];
     }
     // Strava allows one subscription per app: if it already points here, use it.
-    [, $existing] = strava_http('GET', 'https://www.strava.com/api/v3/push_subscriptions', $credentials);
+    [, $existing] = strava_http('GET', strava_url('/api/v3/push_subscriptions'), $credentials);
     foreach (is_array($existing) ? $existing : [] as $sub) {
         if (($sub['callback_url'] ?? '') === $callback) {
             set_setting('strava_subscription_id', (string) $sub['id']);
@@ -2283,7 +2290,7 @@ function strava_auto_off(array $user): array {
     $strava = strava_config();
     $id = setting('strava_subscription_id');
     if ($id && $strava) {
-        [$status, $data] = strava_http('DELETE', "https://www.strava.com/api/v3/push_subscriptions/$id",
+        [$status, $data] = strava_http('DELETE', strava_url("/api/v3/push_subscriptions/$id"),
             ['client_id' => $strava['client_id'], 'client_secret' => $strava['client_secret']]);
         if ($status !== 204 && $status !== 404) {
             fail('Strava refused: ' . strava_error_text($data), 400);

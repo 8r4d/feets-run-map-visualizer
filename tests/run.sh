@@ -14,7 +14,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 names=("$@")
-[ ${#names[@]} -eq 0 ] && names=(unit xp api browser)
+[ ${#names[@]} -eq 0 ] && names=(unit xp api strava browser)
 files=()
 for n in "${names[@]}"; do files+=("$ROOT/tests/$n.test.mjs"); done
 
@@ -27,6 +27,8 @@ fi
 TMP="$(mktemp -d)"
 DB_PORT=$((33000 + RANDOM % 1000))
 WEB_PORT=$((8800 + RANDOM % 1000))
+# The stand-in for Strava that strava.test.mjs runs (see there).
+STRAVA_PORT=$((9800 + RANDOM % 1000))
 cleanup() {
   [ -n "${PHP_PID:-}" ] && kill "$PHP_PID" 2>/dev/null || true
   [ -n "${DB_PID:-}" ] && kill "$DB_PID" 2>/dev/null && wait "$DB_PID" 2>/dev/null || true
@@ -54,7 +56,7 @@ cat >"$TMP/site/feets-config.php" <<EOF
 return [
     'app_password' => 'test-setup-password',
     'mysql' => ['host' => '127.0.0.1', 'port' => $DB_PORT, 'user' => 'feets', 'password' => 'test', 'database' => 'feets'],
-    'strava' => ['client_id' => '', 'client_secret' => ''],
+    'strava' => ['client_id' => 'test-client', 'client_secret' => 'test-secret', 'api_base' => 'http://127.0.0.1:$STRAVA_PORT'],
 ];
 EOF
 
@@ -69,6 +71,7 @@ done
 export FEETS_URL="http://127.0.0.1:$WEB_PORT/"
 export FEETS_SETUP_PASSWORD='test-setup-password'
 export FEETS_DB="mariadb --socket=$TMP/s -uroot feets"
+export FEETS_STRAVA_PORT="$STRAVA_PORT"
 status=0
 # One file at a time: they share the database and the admin account.
 node --test --test-concurrency=1 "${files[@]}" || status=$?

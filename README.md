@@ -229,6 +229,10 @@ it. There's nothing to `npm install`.
 - `tests/xp.test.mjs`: what earns XP, and levels, in Node.
 - `tests/api.test.mjs`: accounts, the password-guessing limits, who can see and
   change what, view links, adding tracks, and the XP ledger.
+- `tests/strava.test.mjs`: Strava import against a stand-in for Strava that
+  the file runs itself: connecting, importing, the rate limit, token refresh,
+  renames, the webhook and disconnecting, with ids past 2^53 and 2^63. `run.sh`
+  points the test site at it with `api_base` in its config.
 - `tests/browser.test.mjs`: the real page in headless Chrome: logging in,
   adding GPX, FIT and TCX files, XP, miles, dark mode, and opening offline.
   `FEETS_SCREENSHOTS=some/folder tests/run.sh browser` saves pictures of the

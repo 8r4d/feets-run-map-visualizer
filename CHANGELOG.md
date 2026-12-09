@@ -5,6 +5,14 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.33.4 — 2026-12-09
+
+- Tests for Strava import, run against a stand-in for Strava: connecting,
+  importing, the rate limit, token refresh, renaming, the webhook and
+  disconnecting, including activity and athlete ids too big for 64-bit signed
+  numbers. For this, `api_base` under `strava` in `feets-config.php` can point
+  feets at another Strava address; leave it out to use Strava itself.
+
 ## 1.33.3 — 2026-12-09
 
 - Help: a new Your Account page (passwords, Strava import and its limits,
