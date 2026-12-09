@@ -225,7 +225,8 @@ never reads `feets-config.php` or touches a real database. It needs `php` (with
 the browser tests also need Google Chrome or Chromium, and are skipped without
 it. There's nothing to `npm install`.
 
-- `tests/unit.test.mjs`: units (km and miles) and reading FIT files, in Node.
+- `tests/unit.test.mjs`: units (km and miles), reading FIT files, and that every
+  phrase the page's script shows has a French, Japanese and Chinese translation, in Node.
 - `tests/xp.test.mjs`: what earns XP, and levels, in Node.
 - `tests/api.test.mjs`: accounts, the password-guessing limits, who can see and
   change what, view links, adding tracks, and the XP ledger.

@@ -19,7 +19,7 @@ let placingNote = false;
 let notePinLayer = null;
 const notesDialog = document.getElementById('notes-dialog');
 const notesForm = document.getElementById('notes-form');
-const NOTE_KINDS = { track: 'Activity', route: 'Saved route', street: 'Street', way: 'Street', hood: 'Neighbourhood', pin: 'Map note' };
+const NOTE_KINDS = { track: t('Activity'), route: t('Saved route'), street: t('Street'), way: t('Street'), hood: t('Neighbourhood'), pin: t('Map note') };
 const noteKind = target => target.slice(0, target.indexOf(':'));
 const notesFor = target => notes.filter(n => n.target === target);
 const byNoteDate = (a, b) => b.on.localeCompare(a.on) || b.id - a.id;
@@ -76,7 +76,7 @@ function renderNotes() {
   const pin = noteKind(on.target) === 'pin';
   const label = mine[0] && pin ? mine[0].label : on.label;
   document.getElementById('notes-title').textContent = label || t('A new map note');
-  document.getElementById('notes-kind').textContent = t(NOTE_KINDS[noteKind(on.target)]);
+  document.getElementById('notes-kind').textContent = NOTE_KINDS[noteKind(on.target)];
   document.getElementById('notes-rename').hidden = !pin || !mine.length || readOnly();
   document.getElementById('notes-none').hidden = mine.length > 0;
   document.getElementById('notes-list').replaceChildren(...mine.map(n => {
@@ -243,7 +243,7 @@ function renderNotebook() {
     li.querySelector('.name').textContent = n.label;
     li.querySelector('.name').title = t('Go to it and open its notes');
     li.querySelector('.name').onclick = () => goToNotes(n);
-    li.querySelector('small').textContent = `${dayText(dayStart(n.on))} · ${t(NOTE_KINDS[noteKind(n.target)])}`;
+    li.querySelector('small').textContent = `${dayText(dayStart(n.on))} · ${NOTE_KINDS[noteKind(n.target)]}`;
     li.querySelector('p').textContent = n.text.length > 160 ? n.text.slice(0, 160).trimEnd() + '…' : n.text;
     return li;
   }));
@@ -353,7 +353,7 @@ document.getElementById('plan-reverse').onclick = () => {
 document.getElementById('plan-clear').onclick = () => {
   if (mayDiscard()) resetPlan();
 };
-document.getElementById('plan-gpx').onclick = () => downloadRoute(plan.name || 'feets route', plan);
+document.getElementById('plan-gpx').onclick = () => downloadRoute(plan.name || t('feets route'), plan);
 // Asks for a name in a small dialog; resolves to the trimmed name, or null if cancelled.
 // suggestions: names to offer as you type.
 function askName(title, value, okLabel, suggestions = []) {
@@ -378,7 +378,7 @@ function askName(title, value, okLabel, suggestions = []) {
 }
 
 async function renameRoute(r) {
-  const name = await askName('Rename route', r.name, 'Rename');
+  const name = await askName(t('Rename route'), r.name, t('Rename'));
   if (!name || name === r.name) return;
   try {
     const saved = await Store.renameRoute(r.id, name);
@@ -546,15 +546,15 @@ function summarizeExplore() {
   const text = select => select.selectedOptions[0] ? select.selectedOptions[0].text.replace(/^[\s\u00a0\u2013·]+/, '') : '';
   const level = Number(exploreLevel.value);
   const parts = [
-    !exploreUnrun.checked && 'any streets',
-    exploreUnrun.checked && exploreFinish.checked && 'finish started',
-    exploreGroup.checked && 'for groups',
-    level !== 3 && (level < 3 ? 'simpler' : 'more thorough'),
-    exploreHeading.value !== '' && `heading ${text(exploreHeading)}`,
+    !exploreUnrun.checked && t('any streets'),
+    exploreUnrun.checked && exploreFinish.checked && t('finish started'),
+    exploreGroup.checked && t('for groups'),
+    level !== 3 && (level < 3 ? t('simpler') : t('more thorough')),
+    exploreHeading.value !== '' && t('heading {direction}', { direction: text(exploreHeading) }),
     exploreStreets.value !== 'any' && text(exploreStreets),
     exploreHills.value !== 'any' && text(exploreHills),
-    exploreEnd.value !== 'start' && 'finish at last point',
-    withinName(withinValue) && `in ${withinName(withinValue)}`,
+    exploreEnd.value !== 'start' && t('finish at last point'),
+    withinName(withinValue) && t('in {name}', { name: withinName(withinValue) }),
   ].filter(Boolean);
   document.getElementById('explore-summary').textContent = parts.length ? `· ${parts.join(', ')}` : '';
 }
@@ -665,18 +665,18 @@ document.getElementById('plan-explore').onsubmit = async e => {
   if (!(target > 0)) return;
   try { localStorage.setItem(EXPLORE_KEY, exploreKm.value); } catch {}
   if (!areas.length) {
-    planStatus.textContent = 'Add an area in Road Fill first: routes follow its streets.';
+    planStatus.textContent = t('Add an area in Road Fill first: routes follow its streets.');
     return;
   }
   // Finishing elsewhere: from the route's first point to its last.
   const oneWay = exploreEnd.value === 'last';
   if (oneWay && plan.waypoints.length < 2) {
-    planStatus.textContent = 'To finish somewhere else, click the map for a start and then a finish, then Make a loop.';
+    planStatus.textContent = t('To finish somewhere else, click the map for a start and then a finish, then Make a loop.');
     return;
   }
   const here = lastFix && map.getBounds().contains(lastFix);
-  const [from, where] = plan.waypoints.length ? [plan.waypoints[0], 'the first point']
-    : here ? [[lastFix.lat, lastFix.lng], 'you'] : [[map.getCenter().lat, map.getCenter().lng], 'the middle of the map'];
+  const [from, where] = plan.waypoints.length ? [plan.waypoints[0], t('the first point')]
+    : here ? [[lastFix.lat, lastFix.lng], t('you')] : [[map.getCenter().lat, map.getCenter().lng], t('the middle of the map')];
   const to = oneWay ? plan.waypoints[plan.waypoints.length - 1] : null;
   const g = planGraph();
   const within = withinMask(g);
@@ -686,15 +686,15 @@ document.getElementById('plan-explore').onsubmit = async e => {
   // Outside "Stay within": from (and to) its nearest point instead.
   if (within && (start < 0 || !within.allowed[start])) {
     start = nearestAllowed(g, within.allowed, from);
-    startNote = ` It starts from the nearest point in ${within.name}.`;
+    startNote = ' ' + t('It starts from the nearest point in {name}.', { name: within.name });
   }
   if (within && oneWay && (end < 0 || !within.allowed[end])) {
     end = nearestAllowed(g, within.allowed, to);
-    startNote += ` It finishes at the nearest point in ${within.name}.`;
+    startNote += ' ' + t('It finishes at the nearest point in {name}.', { name: within.name });
   }
   if (!oneWay) end = start;
   if (start < 0 || end < 0) {
-    planStatus.textContent = within ? `${within.name} has no streets to make a loop on.` : `There's no street of your areas near ${where}.`;
+    planStatus.textContent = within ? t('{name} has no streets to make a loop on.', { name: within.name }) : t("There's no street of your areas near {where}.", { where });
     return;
   }
   // Just a start and a finish to go between isn't a route to lose.
@@ -703,17 +703,17 @@ document.getElementById('plan-explore').onsubmit = async e => {
   button.disabled = true;
   // Any streets: the same search, aiming for every street rather than just the unrun ones.
   const unrun = exploreUnrun.checked;
-  const looking = unrun ? 'Looking for new streets…' : 'Looking for a loop…';
+  const looking = unrun ? t('Looking for new streets…') : t('Looking for a loop…');
   planStatus.textContent = looking;
   try {
     // Hills need heights, looked up first; without them it plans anyway.
     let heights = null, hillNote = '';
     if (exploreHills.value !== 'any') {
-      planStatus.textContent = 'Looking up hills…';
+      planStatus.textContent = t('Looking up hills…');
       try {
         heights = await routeHeights(g, [[g.lat[start], g.lon[start]], [g.lat[end], g.lon[end]]], Units.fromUnit(target));
       } catch (err) {
-        hillNote = ` Hills weren't taken into account: ${err.message}.`;
+        hillNote = ' ' + t("Hills weren't taken into account: {message}.", { message: err.message });
       }
       planStatus.textContent = looking;
     }
@@ -722,7 +722,7 @@ document.getElementById('plan-explore').onsubmit = async e => {
       return unrun ? { visited, fraction } : { visited: new Uint8Array(visited.length), fraction: new Float64Array(fraction.length) };
     });
     const found = await Planner.explore(g, start, chains, Units.fromUnit(target), (i, n) => {
-      planStatus.textContent = `${looking} (step ${i} of ${n})`;
+      planStatus.textContent = `${looking} ` + t('(step {n} of {total})', { n: i, total: n });
     }, Number(exploreLevel.value), exploreHeading.value === '' ? null : Number(exploreHeading.value), {
       allowed: within && within.allowed,
       streets: exploreStreets.value,
@@ -733,25 +733,27 @@ document.getElementById('plan-explore').onsubmit = async e => {
       end,
     });
     if (!found) {
-      const inside = within ? ` inside ${within.name}` : '';
-      const shape = oneWay ? `route from ${where} to your last point` : `loop from ${where}`;
+      const inside = within ? ' ' + t('inside {name}', { name: within.name }) : '';
+      const shape = oneWay ? t('route from {where} to your last point', { where }) : t('loop from {where}', { where });
+      const length = `${target} ${Units.unit}`;
       planStatus.textContent = unrun
-        ? `No new streets${inside} fit in a ${target} ${Units.unit} ${shape}. Try a longer one, or fewer options.`
-        : `No ${target} ${Units.unit} ${shape} fits${inside}. Try a longer one, or fewer options.`;
+        ? t('No new streets{inside} fit in a {length} {shape}. Try a longer one, or fewer options.', { inside, length, shape })
+        : t('No {length} {shape} fits{inside}. Try a longer one, or fewer options.', { inside, length, shape });
       return;
     }
     resetPlan();
     const handles = withHandles(found.waypoints, found.legs);
     Object.assign(plan, {
       waypoints: handles.waypoints, legs: handles.legs, straight: handles.legs.map(() => false),
-      name: `${unrun ? 'New streets' : oneWay ? 'Route' : 'Loop'}, ${target} ${Units.unit}`,
+      name: (unrun ? t('New streets, {length}') : oneWay ? t('Route, {length}') : t('Loop, {length}')).replace('{length}', `${target} ${Units.unit}`),
     });
     planChanged();
-    const way = exploreHeading.value === '' ? '' : ` heading ${exploreHeading.selectedOptions[0].text}`;
-    const what = oneWay ? `A route${way} from ${where} to your last point.` : `A loop${way} from ${where}.`;
+    const way = exploreHeading.value === '' ? '' : ' ' + t('heading {direction}', { direction: exploreHeading.selectedOptions[0].text });
+    const what = oneWay ? t('A route{way} from {where} to your last point.', { way, where }) : t('A loop{way} from {where}.', { way, where });
     planStatus.textContent = (found.widened && way
-      ? `There wasn't much ${unrun ? 'new street' : 'room'}${way} from ${where}, so this goes wider.`
-      : what) + startNote + hillNote + ' Change it like any route: drag points, or click them to remove them.';
+      ? (unrun ? t("There wasn't much new street{way} from {where}, so this goes wider.", { way, where })
+        : t("There wasn't much room{way} from {where}, so this goes wider.", { way, where }))
+      : what) + startNote + hillNote + ' ' + t('Change it like any route: drag points, or click them to remove them.');
     map.fitBounds(L.latLngBounds(routePoints(plan)), { padding: [40, 40], maxZoom: 17 });
   } finally {
     button.disabled = false;
@@ -774,7 +776,7 @@ document.getElementById('plan-save').onclick = async () => {
   let name = plan.name;
   if (!plan.id) {
     privateBox.hidden = false;
-    name = await askName('Save route', plan.name || `Route ${new Date().toLocaleDateString()}`, 'Save');
+    name = await askName(t('Save route'), plan.name || t('Route {date}', { date: new Date().toLocaleDateString() }), t('Save'));
     privateBox.hidden = true;
   }
   if (!name) return;
@@ -791,7 +793,7 @@ document.getElementById('plan-save').onclick = async () => {
     });
     routes = [saved, ...routes.filter(r => r.id !== saved.id)];
     Object.assign(plan, { id: saved.id, name: saved.name, dirty: false });
-    planStatus.textContent = `Saved "${saved.name}".`;
+    planStatus.textContent = t('Saved "{name}".', { name: saved.name });
     renderPlan();
   } catch (err) {
     alert(err.message);

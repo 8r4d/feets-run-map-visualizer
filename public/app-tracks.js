@@ -117,7 +117,7 @@ function listItem({ track, layer }) {
   const solo = document.createElement('button');
   solo.className = 'solo';
   solo.textContent = '◎';
-  solo.title = soloId === track.id ? 'Show the other tracks again' : 'Show only this track on the map';
+  solo.title = soloId === track.id ? t('Show the other tracks again') : t('Show only this track on the map');
   solo.setAttribute('aria-pressed', String(soloId === track.id));
   solo.onclick = () => {
     soloId = soloId === track.id ? null : track.id;
@@ -177,7 +177,7 @@ async function setVisible(id, visible) {
 
 async function removeTrack(id) {
   const entry = loaded.get(id);
-  if (!confirm(`Delete "${entry.track.name}"?\n\nThis can't be undone. A track imported from Strava won't be imported again.`)) return;
+  if (!confirm(t('Delete "{name}"?', { name: entry.track.name }) + '\n\n' + t("This can't be undone. A track imported from Strava won't be imported again."))) return;
   entry.layer.remove();
   loaded.delete(id);
   if (soloId === id) soloId = null;
@@ -219,7 +219,7 @@ async function editPoints(id) {
       segments[segments.length - 1].push([lat, lon]);
     });
     line.setLatLngs(segments);
-    count.textContent = removed.size ? `${removed.size} point${removed.size === 1 ? '' : 's'} to remove` : '';
+    count.textContent = removed.size ? tn('{n} point to remove', '{n} points to remove', removed.size) : '';
     save.disabled = !removed.size;
   };
   const KEEP = { radius: 3, color, weight: 1, fillColor: '#fff', fillOpacity: 1 };
@@ -279,13 +279,14 @@ async function editPoints(id) {
 
   const control = L.control({ position: 'topright' });
   const panel = L.DomUtil.create('div', 'point-edit');
-  panel.innerHTML = '<strong></strong><span>Click stray points to remove them, or again to keep them. '
-    + 'Shift-drag a box to remove every point in it.</span>'
-    + '<span class="count"></span><div><button type="button">Save</button>'
-    + '<button class="link-button" type="button">Cancel</button></div>';
+  panel.innerHTML = '<strong></strong><span></span><span class="count"></span><div><button type="button"></button>'
+    + '<button class="link-button" type="button"></button></div>';
+  panel.querySelector('span').textContent = t('Click stray points to remove them, or again to keep them. Shift-drag a box to remove every point in it.');
   panel.querySelector('strong').textContent = entry.track.name;
   const count = panel.querySelector('.count');
   const [save, cancel] = panel.querySelectorAll('button');
+  save.textContent = t('Save');
+  cancel.textContent = t('Cancel');
   L.DomEvent.disableClickPropagation(panel);
   L.DomEvent.disableScrollPropagation(panel);
   control.onAdd = () => panel;
@@ -381,7 +382,7 @@ async function addFiles(files) {
     fitAll();
     scheduleTrophies();
   }
-  if (errors.length) alert('Some files could not be loaded:\n\n' + errors.join('\n'));
+  if (errors.length) alert(t('Some files could not be loaded:') + '\n\n' + errors.join('\n'));
 }
 
 // --- Upload wiring ---

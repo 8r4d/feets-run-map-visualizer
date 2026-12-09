@@ -40,9 +40,9 @@ function useSite(site) {
     } else {
       if (viewLinkOff) Store.setViewCode('');
       showAuth(needsSetup ? 'setup' : inviteCode ? 'signup' : 'login');
-      if (viewLinkOff) authError.textContent = 'That view link has been turned off or has expired. Log in, or ask for a new link.';
+      if (viewLinkOff) authError.textContent = t('That view link has been turned off or has expired. Log in, or ask for a new link.');
     }
   } catch (err) {
-    document.getElementById('summary').textContent = 'Could not reach the server: ' + err.message;
+    document.getElementById('summary').textContent = t('Could not reach the server: {message}', { message: err.message });
   }
 })();

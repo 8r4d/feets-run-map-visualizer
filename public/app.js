@@ -213,7 +213,7 @@ document.getElementById('home-set').onclick = async () => {
   const c = map.getCenter().wrap();
   try {
     setHome((await Store.saveHome({ lat: c.lat, lon: c.lng, zoom: map.getZoom() })).home);
-    alert('Home set: the map will open here.');
+    alert(t('Home set: the map will open here.'));
   } catch (err) {
     alert(err.message);
   }
@@ -233,7 +233,7 @@ map.on('locationfound', e => {
   L.circle(e.latlng, { radius: e.accuracy, color: '#2a7fff', weight: 1, fillOpacity: 0.1, interactive: false })
     .addTo(youAreHere);
   L.circleMarker(e.latlng, { radius: 7, color: '#fff', weight: 2, fillColor: '#2a7fff', fillOpacity: 1 })
-    .bindTooltip(`You are here (±${Units.short(e.accuracy, 1)})`)
+    .bindTooltip(t('You are here (±{accuracy})', { accuracy: Units.short(e.accuracy, 1) }))
     .addTo(youAreHere);
   lastFix = e.latlng;
   // Keep the current zoom if it is already close in; otherwise zoom to street level.
@@ -243,7 +243,7 @@ map.on('locationfound', e => {
 
 map.on('locationerror', e => {
   locateControl.button.classList.remove('locating');
-  alert(e.code === 1 ? 'Location permission was denied.' : `Couldn't get your location: ${e.message}`);
+  alert(e.code === 1 ? t('Location permission was denied.') : t("Couldn't get your location: {message}", { message: e.message }));
 });
 
 function setBaseLayer(layer) {
@@ -283,12 +283,12 @@ const inDates = track => {
 };
 // "3 Jan 2025 – 4 Mar 2026", "From 3 Jan 2025", or "All time".
 function periodText() {
-  if (!customDates()) return filters.year || 'All time';
+  if (!customDates()) return filters.year || t('All time');
   const date = s => new Date(`${s}T00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   if (filters.from && filters.to) return `${date(filters.from)} – ${date(filters.to)}`;
   if (filters.from) return `${t('From')} ${date(filters.from)}`;
   if (filters.to) return `${t('To')} ${date(filters.to)}`;
-  return 'All time';
+  return t('All time');
 }
 const sportLabel = sport => t(sport === NO_SPORT ? 'Other' : sport.replace(/([a-z])([A-Z])/g, '$1 $2'));
 
@@ -713,9 +713,9 @@ fadeInput.oninput = () => {
 // --- Track colours ---
 // Each track keeps its own colour, but they can all be drawn in one instead.
 // Saved per browser.
-const ONE_COLORS = { Red: '#e6194b', Blue: '#4363d8', Green: '#3cb44b', Orange: '#f58231', Purple: '#911eb4', Black: '#000' };
+const ONE_COLORS = [[t('All red'), '#e6194b'], [t('All blue'), '#4363d8'], [t('All green'), '#3cb44b'], [t('All orange'), '#f58231'], [t('All purple'), '#911eb4'], [t('All black'), '#000']];
 const trackColorSelect = document.getElementById('track-color');
-trackColorSelect.append(...Object.entries(ONE_COLORS).map(([name, color]) => new Option(`All ${name.toLowerCase()}`, color)));
+trackColorSelect.append(...ONE_COLORS.map(([name, color]) => new Option(name, color)));
 try { trackColorSelect.value = localStorage.getItem('feets-track-color') || ''; } catch {}
 if (trackColorSelect.selectedIndex < 0) trackColorSelect.value = '';
 const trackColor = track => trackColorSelect.value || track.color;
@@ -736,7 +736,7 @@ function buildLayer(track) {
   }
   for (const wpt of track.waypoints) {
     L.circleMarker(wpt.latlng, { renderer: trackRenderer, radius: 5, color: trackColor(track), fillOpacity: 0.9 })
-      .bindPopup(wpt.name || 'Waypoint')
+      .bindPopup(wpt.name || t('Waypoint'))
       .addTo(group);
   }
   return group;
@@ -762,7 +762,7 @@ function clock(seconds) {
 // 42 h 10 min, for totals.
 function hours(seconds) {
   const h = Math.floor(seconds / 3600), m = Math.round(seconds / 60) % 60;
-  return h ? `${h.toLocaleString()} h ${m} min` : `${m} min`;
+  return h ? t('{h} h {m} min', { h: h.toLocaleString(), m }) : t('{m} min', { m });
 }
 
 const paceText = secondsPerKm => Units.pace(secondsPerKm, clock);
@@ -776,7 +776,7 @@ function speedText(track) {
 }
 
 // Best efforts' names: on a cycling site, just their km (sport.js).
-const EFFORT_LABELS = { 1000: '1K', 5000: '5K', 10000: '10K', 21097: 'Half', 42195: 'Marathon' };
+const EFFORT_LABELS = { 1000: '1K', 5000: '5K', 10000: '10K', 21097: t('Half'), 42195: t('Marathon') };
 const effortLabel = d => (Sport.current.speed ? Sport.current.efforts[d] : EFFORT_LABELS[d]) || d;
 
 // Profiles are fetched when a popup first needs one: id -> promise of [[km, metres]] or null.
@@ -803,22 +803,22 @@ function trackPopup(track, latlng) {
     dd.textContent = value;
     facts.append(dt, dd);
   };
-  fact('Distance', formatKm(track.distance));
+  fact(t('Distance'), formatKm(track.distance));
   if (m) {
-    fact('Moving', m.moving && clock(m.moving));
+    fact(t('Moving'), m.moving && clock(m.moving));
     // Elapsed only when stops made a real difference.
-    fact('Elapsed', m.elapsed && m.moving && m.elapsed - m.moving >= 60 && clock(m.elapsed));
-    fact(isRide(track) ? 'Speed' : 'Pace', speedText(track));
-    fact('Climb', m.climb !== null && m.climb !== undefined && climbText(m.climb));
+    fact(t('Elapsed'), m.elapsed && m.moving && m.elapsed - m.moving >= 60 && clock(m.elapsed));
+    fact(isRide(track) ? t('Speed') : t('Pace'), speedText(track));
+    fact(t('Climb'), m.climb !== null && m.climb !== undefined && climbText(m.climb));
     if (!isRide(track)) {
       const efforts = Object.entries(m.efforts || {}).map(([d, s]) => `${effortLabel(d)} ${clock(s)}`);
-      fact('Best', efforts.join(' · '));
+      fact(t('Best'), efforts.join(' · '));
     }
   }
   box.append(title, sub, facts);
   const note = document.createElement('small');
-  if (!m) note.textContent = 'Pace and elevation are still being worked out.';
-  else if (!m.moving && m.climb === null) note.textContent = 'This GPX has no times or elevations.';
+  if (!m) note.textContent = t('Pace and elevation are still being worked out.');
+  else if (!m.moving && m.climb === null) note.textContent = t('This GPX has no times or elevations.');
   if (note.textContent) box.append(note);
 
   const chart = document.createElement('div');
@@ -936,10 +936,10 @@ function renderCalendar(tracks) {
 
   const readout = document.createElement('small');
   readout.className = 'calendar-readout';
-  const idle = oneYear() || (customDates() && (filters.from || filters.to) ? periodText() : 'Last 12 months');
+  const idle = oneYear() || (customDates() && (filters.from || filters.to) ? periodText() : t('Last 12 months'));
   readout.textContent = idle;
   const describe = (date, day) => date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
-    + (!day ? ': nothing' : ` · ${statKm(day.metres)} · ${day.tracks.length === 1 ? day.tracks[0].name : `${day.tracks.length} activities`}`);
+    + (!day ? t(': nothing') : ` · ${statKm(day.metres)} · ${day.tracks.length === 1 ? day.tracks[0].name : tn('{n} activity', '{n} activities', day.tracks.length)}`);
 
   const months = document.createElement('div');
   months.className = 'calendar-months';
@@ -981,7 +981,7 @@ function renderCalendar(tracks) {
       grid.append(cell);
     }
     block.setAttribute('aria-label', `${start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}: `
-      + `${active} active ${active === 1 ? 'day' : 'days'}, ${statKm(metres)}`);
+      + tn('{n} active day, {distance}', '{n} active days, {distance}', active, { distance: statKm(metres) }));
     block.append(name, grid);
     months.append(block);
   }
@@ -1001,41 +1001,41 @@ function renderStats(tracks) {
   document.getElementById('stats-summary').textContent = `${period} · ${statKm(s.metres)}`;
   // Dates from stats.js are midnight UTC; show the year only when it isn't the filter's.
   const date = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: oneYear() ? undefined : 'numeric', timeZone: 'UTC' });
-  const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   // Each row: a label, a main value, and smaller detail lines under it.
   const rows = [];
   const row = (label, value, ...details) => rows.push([label, value, details.filter(Boolean)]);
   if (!s.count) {
-    row('Activities', 'None for these filters');
+    row(t('Activities'), t('None for these filters'));
   } else {
-    row('Distance', statKm(s.metres));
-    row('Activities', s.count.toLocaleString(), s.activeDays && `on ${plural(s.activeDays, 'day')}`);
-    row('Average', `${statKm(s.average)} each`, s.weeklyAverage !== null && `${statKm(s.weeklyAverage)} a week`);
-    if (s.moving) row('Time', hours(s.moving.seconds), `moving, over ${plural(s.moving.count, 'activity', 'activities')} with times`);
-    if (s.pace && Sport.current.speed) row('Speed', Units.speed(1000 / s.pace), `average ${Sport.current.onWhat}`);
-    else if (s.pace) row('Pace', paceText(s.pace), `average ${Sport.current.onWhat}`);
+    row(t('Distance'), statKm(s.metres));
+    row(t('Activities'), s.count.toLocaleString(), s.activeDays && tn('on {n} day', 'on {n} days', s.activeDays));
+    row(t('Average'), t('{distance} each', { distance: statKm(s.average) }), s.weeklyAverage !== null && t('{distance} a week', { distance: statKm(s.weeklyAverage) }));
+    if (s.moving) row(t('Time'), hours(s.moving.seconds), tn('moving, over {n} activity with times', 'moving, over {n} activities with times', s.moving.count));
+    const average = Sport.current.onWhat === 'by bike' ? t('average by bike') : t('average on foot');
+    if (s.pace && Sport.current.speed) row(t('Speed'), Units.speed(1000 / s.pace), average);
+    else if (s.pace) row(t('Pace'), paceText(s.pace), average);
     if (s.climb) {
       const most = s.climb.most;
-      row('Climb', Units.height(s.climb.metres), most.metrics.climb && `most: ${Units.height(most.metrics.climb)}, ${most.name}`);
+      row(t('Climb'), Units.height(s.climb.metres), most.metrics.climb && t('most: {climb}, {name}', { climb: Units.height(most.metrics.climb), name: most.name }));
     }
     if (s.fastest.length) {
       const [first, ...others] = s.fastest.map(f => `${effortLabel(f.metres)} ${clock(f.seconds)}`
         + (f.track.time ? ` · ${new Date(f.track.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: oneYear() ? undefined : 'numeric' })}` : ''));
-      row('Fastest', first, ...others);
+      row(t('Fastest'), first, ...others);
     }
-    const t = s.longestTrack;
-    row('Longest', statKm(t.distance), [t.name, t.time && new Date(t.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: oneYear() ? undefined : 'numeric' })].filter(Boolean).join(' · '));
+    const longestTrack = s.longestTrack;
+    row(t('Longest'), statKm(longestTrack.distance), [longestTrack.name, longestTrack.time && new Date(longestTrack.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: oneYear() ? undefined : 'numeric' })].filter(Boolean).join(' · '));
     const { longest, current } = s.streaks;
-    if (longest.days) row('Longest streak', plural(longest.days, 'day'), longest.days > 1 ? `${date(longest.start)} – ${date(longest.end)}` : date(longest.start));
-    if (current) row('Current streak', plural(current, 'day'), 'through today or yesterday');
-    if (s.bestWeek) row('Best week', statKm(s.bestWeek.metres), `week of ${date(s.bestWeek.start)}`);
+    if (longest.days) row(t('Longest streak'), tn('{n} day', '{n} days', longest.days), longest.days > 1 ? `${date(longest.start)} – ${date(longest.end)}` : date(longest.start));
+    if (current) row(t('Current streak'), tn('{n} day', '{n} days', current), t('through today or yesterday'));
+    if (s.bestWeek) row(t('Best week'), statKm(s.bestWeek.metres), t('week of {date}', { date: date(s.bestWeek.start) }));
     if (s.bestMonth) {
       const [y, m] = s.bestMonth.month.split('-').map(Number);
-      row('Best month', statKm(s.bestMonth.metres), new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: oneYear() ? undefined : 'numeric', timeZone: 'UTC' }));
+      row(t('Best month'), statKm(s.bestMonth.metres), new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: oneYear() ? undefined : 'numeric', timeZone: 'UTC' }));
     }
     if (s.byType.length > 1) {
-      const [first, ...others] = s.byType.map(x => `${x.sport ? sportLabel(x.sport) : 'Other'} ${statKm(x.metres)} (${x.count})`);
-      row('By type', first, ...others);
+      const [first, ...others] = s.byType.map(x => `${x.sport ? sportLabel(x.sport) : t('Other')} ${statKm(x.metres)} (${x.count})`);
+      row(t('By type'), first, ...others);
     }
   }
   document.getElementById('stats-list').replaceChildren(...rows.flatMap(([label, value, details]) => {
@@ -1075,9 +1075,10 @@ function renderList() {
   renderStats(matching.map(e => e.track));
 
   document.getElementById('summary').textContent = !all.length
-    ? 'No tracks yet.'
-    : `${filtered ? `${matching.length} of ${all.length}` : all.length} tracks · ${shown.length} on map · ${formatKm(km)}`
-      + (metricsLeft ? ` · working out pace and climb, ${metricsLeft} to go` : '');
+    ? t('No tracks yet.')
+    : (filtered ? t('{n} of {total} tracks', { n: matching.length, total: all.length }) : tn('{n} track', '{n} tracks', all.length))
+      + ' · ' + t('{n} on map', { n: shown.length }) + ` · ${formatKm(km)}`
+      + (metricsLeft ? ' · ' + t('working out pace and climb, {n} to go', { n: metricsLeft }) : '');
   renderGoals();
   updateWelcome();
 }

@@ -56,13 +56,13 @@ function lineMetres(points) {
 // A click's nearest street point, or null (with a message) if there isn't one.
 function snapClick(latlng) {
   if (!areas.length) {
-    planStatus.textContent = 'Add an area in Road Fill first: routes follow its streets.';
+    planStatus.textContent = t('Add an area in Road Fill first: routes follow its streets.');
     return null;
   }
   const g = planGraph();
   const i = Planner.snap(g, [latlng.lat, latlng.lng]);
   if (i < 0) {
-    planStatus.textContent = "There's no street of your areas near there. Click closer to one.";
+    planStatus.textContent = t("There's no street of your areas near there. Click closer to one.");
     return null;
   }
   return [g.lat[i], g.lon[i]];
@@ -226,7 +226,7 @@ function routeFromTrack(track) {
 }
 
 // Asks before throwing away a route that hasn't been saved.
-const mayDiscard = () => !plan.dirty || plan.waypoints.length < 2 || confirm('Discard the route you were drawing?');
+const mayDiscard = () => !plan.dirty || plan.waypoints.length < 2 || confirm(t('Discard the route you were drawing?'));
 
 // The route line, plus draggable markers for its points: green start, red
 // finish, small white ones in between.
@@ -256,7 +256,7 @@ function drawPlan() {
     if (publicView() && kind === 'via') return;  // nothing to edit, so just the ends
     const marker = L.marker(p, {
       draggable: !publicView(),
-      title: publicView() ? (kind === 'start' ? 'Start' : 'Finish') : 'Drag to move, click to remove',
+      title: publicView() ? (kind === 'start' ? t('Start') : t('Finish')) : t('Drag to move, click to remove'),
       interactive: !publicView(),
       icon: L.divIcon({ className: `plan-point ${kind}`, iconSize: kind === 'via' ? [12, 12] : [16, 16] }),
       zIndexOffset: kind === 'end' ? 200 : kind === 'start' ? 100 : 0,
@@ -341,9 +341,11 @@ const TraceControl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
     const bar = L.DomUtil.create('div', 'trace-control leaflet-bar');
-    bar.innerHTML = '<button type="button" class="trace-play" title="Trace the route from start to finish">▶</button>'
+    bar.innerHTML = '<button type="button" class="trace-play">▶</button>'
       + '<button type="button" class="trace-speed" title="Speed"></button>'
       + '<span class="trace-km"></span>';
+    bar.querySelector('.trace-play').title = t('Trace the route from start to finish');
+    bar.querySelector('.trace-speed').title = t('Speed');
     L.DomEvent.disableClickPropagation(bar);
     L.DomEvent.disableScrollPropagation(bar);
     [this.play, this.speed] = bar.querySelectorAll('button');
@@ -367,7 +369,7 @@ const TraceControl = L.Control.extend({
     const playing = trace && trace.playing;
     const done = trace && !playing && trace.at >= trace.total;
     this.play.textContent = playing ? '❚❚' : done ? '↺' : '▶';
-    this.play.title = t(playing ? 'Pause' : done ? 'Trace it again' : trace ? 'Carry on' : 'Trace the route from start to finish');
+    this.play.title = (playing ? t('Pause') : done ? t('Trace it again') : trace ? t('Carry on') : t('Trace the route from start to finish'));
     this.speed.textContent = `${traceSpeed === 0.5 ? '½' : traceSpeed}×`;
     this.km.textContent = trace ? `${Units.toUnit(trace.at).toFixed(1)} / ${Units.dist(trace.total)}` : '';
     this.km.hidden = !trace;
@@ -463,31 +465,30 @@ function newStreetMetres(points) {
 function renderPlan() {
   const n = plan.waypoints.length;
   const title = document.getElementById('plan-title');
-  title.textContent = (plan.name || 'New route') + (plan.dirty && n > 1 ? ' (not saved)' : '');
+  title.textContent = (plan.name || t('New route')) + (plan.dirty && n > 1 ? ' ' + t('(not saved)') : '');
   const stats = document.getElementById('plan-stats');
   const e = planElevation;
   const climb = n < 2 || !e ? ''
-    : e === 'loading' ? ' · climb…'
-      : e.error ? ` · climb unavailable: ${e.error}`
+    : e === 'loading' ? ' · ' + t('climb…')
+      : e.error ? ' · ' + t('climb unavailable: {message}', { message: e.error })
         // Some heights filled in from the ones either side (see Elevation.forRoute).
-        : e.estimated ? ` · ≈ ${climbText(e.climb)} (estimated${e.estimated >= 0.05 ? `, ${Math.round(e.estimated * 100)}% of heights missing` : ''})`
+        : e.estimated ? ` · ≈ ${climbText(e.climb)} ` + (e.estimated >= 0.05
+          ? t('(estimated, {percent}% of heights missing)', { percent: Math.round(e.estimated * 100) }) : t('(estimated)'))
           : ` · ${climbText(e.climb)}`;
   const chart = document.getElementById('plan-elevation');
   chart.replaceChildren(...(n > 1 && planElevation && planElevation.profile ? [Elevation.chart(planElevation.profile)] : []));
   if (publicView()) {
-    stats.textContent = n > 1 ? km(lineMetres(routePoints(plan))) + climb : routes.length ? 'Pick a route below.' : 'No routes shared yet.';
+    stats.textContent = n > 1 ? km(lineMetres(routePoints(plan))) + climb : routes.length ? t('Pick a route below.') : t('No routes shared yet.');
   } else if (n < 2) {
-    stats.textContent = !areas.length ? 'Add an area in Road Fill first: routes follow its streets.'
-      : n ? 'Now click where to go next.' : 'Click the map to start a route. Each click adds a point, '
-        + 'routed along the streets of your areas. Drag a point to move it, click it to remove it. '
-        + 'Click the line to make a part of it straight.';
+    stats.textContent = !areas.length ? t('Add an area in Road Fill first: routes follow its streets.')
+      : n ? t('Now click where to go next.') : t('Click the map to start a route. Each click adds a point, routed along the streets of your areas. Drag a point to move it, click it to remove it. Click the line to make a part of it straight.');
   } else {
     const points = routePoints(plan);
     const metres = lineMetres(points);
     // Street lengths are shared out by their points, so a short route can come out a little over.
     const fresh = Math.min(metres, newStreetMetres(points));
-    stats.textContent = `${km(metres)}${climb} · ${km(fresh)} on new streets`
-      + (plan.straight.some(Boolean) ? '. Dashed parts are straight lines.' : '');
+    stats.textContent = `${km(metres)}${climb} · ` + t('{distance} on new streets', { distance: km(fresh) })
+      + (plan.straight.some(Boolean) ? '. ' + t('Dashed parts are straight lines.') : '');
   }
   document.getElementById('plan-undo').disabled = !n;
   document.getElementById('plan-loop').disabled = n < 2;
@@ -537,8 +538,9 @@ function routeItem(r) {
   const li = document.createElement('li');
   li.classList.toggle('current', r.id === plan.id);
   // Name and distance, then the actions on a line of their own.
-  li.innerHTML = '<button class="link-button name" type="button" title="Open"></button><small></small>'
+  li.innerHTML = '<button class="link-button name" type="button"></button><small></small>'
     + '<span class="actions"></span>';
+  li.querySelector('.name').title = t('Open');
   li.querySelector('.name').textContent = r.name;
   li.querySelector('.name').onclick = () => openRoute(r);
   // Just the distance: not every saved route has its climb stored, so that's
@@ -554,17 +556,17 @@ function routeItem(r) {
     button.onclick = onclick;
     actions.append(button);
   };
-  action('GPX', () => downloadRoute(r.name, r.data));
+  action(t('GPX'), () => downloadRoute(r.name, r.data));
   actions.append(notesButton({ target: `route:${r.id}`, get: () => routeNoteInfo(r) }));
-  if (publicView()) action('Share', () => shareRouteLink(r), 'Send someone a link to this route');
+  if (publicView()) action(t('Share'), () => shareRouteLink(r), t('Send someone a link to this route'));
   if (!readOnly()) {
     // A view link can't see a private route, so there's no link to make.
-    if (!r.private) action('Link', () => shareRoute(r), 'A link that opens this route, no login needed');
-    action('Race', () => raceDialog({ route: r }), 'Make a virtual race on this route: anyone with its link can upload a run and get a time');
-    action('Rename', () => renameRoute(r));
-    if (r.private) action('Make shared', () => setRoutePrivate(r, false), 'Move to your shared routes, which view links and viewers can see');
-    else action('Make private', () => setRoutePrivate(r, true), 'Keep this route to yourself: view links and viewers stop seeing it');
-    action('Delete', () => deleteRoute(r));
+    if (!r.private) action(t('Link'), () => shareRoute(r), t('A link that opens this route, no login needed'));
+    action(t('Race'), () => raceDialog({ route: r }), t('Make a virtual race on this route: anyone with its link can upload a run and get a time'));
+    action(t('Rename'), () => renameRoute(r));
+    if (r.private) action(t('Make shared'), () => setRoutePrivate(r, false), t('Move to your shared routes, which view links and viewers can see'));
+    else action(t('Make private'), () => setRoutePrivate(r, true), t('Keep this route to yourself: view links and viewers stop seeing it'));
+    action(t('Delete'), () => deleteRoute(r));
   }
   return li;
 }
@@ -573,7 +575,7 @@ async function setRoutePrivate(r, isPrivate) {
   try {
     const saved = await Store.setRoutePrivate(r.id, isPrivate);
     routes = [saved, ...routes.filter(o => o.id !== saved.id)];
-    planStatus.textContent = isPrivate ? `"${saved.name}" is private now.` : `"${saved.name}" is shared now.`;
+    planStatus.textContent = isPrivate ? t('"{name}" is private now.', { name: saved.name }) : t('"{name}" is shared now.', { name: saved.name });
     renderRouteList();
   } catch (err) {
     alert(err.message);
@@ -586,7 +588,7 @@ async function shareRouteLink(r) {
   const url = viewUrl(viewCode, r.id);
   if (navigator.share) {
     try {
-      await navigator.share({ title: r.name, text: `${r.name}: ${km(r.distance)} route`, url });
+      await navigator.share({ title: r.name, text: t('{name}: {distance} route', { name: r.name, distance: km(r.distance) }), url });
       return;
     } catch (err) {
       if (err.name === 'AbortError') return;  // closed the share sheet
@@ -594,9 +596,9 @@ async function shareRouteLink(r) {
   }
   try {
     await navigator.clipboard.writeText(url);
-    planStatus.textContent = `Link to "${r.name}" copied.`;
+    planStatus.textContent = t('Link to "{name}" copied.', { name: r.name });
   } catch {
-    prompt(`Link to "${r.name}":`, url);
+    prompt(t('Link to "{name}":', { name: r.name }), url);
   }
 }
 
@@ -614,7 +616,7 @@ function openRoute(r) {
 }
 
 async function deleteRoute(r) {
-  if (!confirm(`Delete the route "${r.name}"?`)) return;
+  if (!confirm(t('Delete the route "{name}"?', { name: r.name }))) return;
   try {
     await Store.deleteRoute(r.id);
     routes = routes.filter(o => o.id !== r.id);
@@ -725,7 +727,8 @@ function renderStartList() {
     document.getElementById(`${prefix}-add`).hidden = readOnly();
     document.getElementById(`${prefix}-list`).replaceChildren(...mine.map(s => {
       const li = document.createElement('li');
-      li.innerHTML = '<button class="link-button name" type="button" title="Show on the map"></button><small></small>';
+      li.innerHTML = '<button class="link-button name" type="button"></button><small></small>';
+      li.querySelector('.name').title = t('Show on the map');
       li.querySelector('.name').textContent = s.name;
       li.querySelector('.name').onclick = () => {
         map.invalidateSize();
@@ -869,7 +872,7 @@ document.getElementById('start-dialog-move').onclick = () => {
 };
 document.getElementById('start-dialog-delete').onclick = async () => {
   const s = shownStart;
-  if (!confirm(t(isLandmark(s) ? 'Delete the landmark "{name}"?' : 'Delete the starting point "{name}"?', { name: s.name }))) return;
+  if (!confirm((isLandmark(s) ? t('Delete the landmark "{name}"?', { name: s.name }) : t('Delete the starting point "{name}"?', { name: s.name })))) return;
   try {
     await Store.deleteStart(s.id);
     startDialog.close();
@@ -952,8 +955,8 @@ function showStarPicker() {
 function editStart(s) {
   const info = s.info || {};
   const landmark = isLandmark(s);
-  document.getElementById('start-edit-title').textContent = landmark ? t(s.id ? 'Edit the landmark' : 'A new landmark')
-    : t(s.id ? 'Edit the starting point' : 'A new starting point');
+  document.getElementById('start-edit-title').textContent = landmark ? (s.id ? t('Edit the landmark') : t('A new landmark'))
+    : (s.id ? t('Edit the starting point') : t('A new starting point'));
   const name = document.getElementById('start-edit-name');
   name.value = s.name || '';
   name.placeholder = landmark ? t('e.g. Old rail bridge') : t('e.g. Rec centre, north lot');

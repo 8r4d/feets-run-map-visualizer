@@ -76,7 +76,7 @@ function unmappedPlaces(skip) {
 function showScanResult(last) {
   const note = document.getElementById('auto-areas-note');
   note.hidden = !last;
-  if (last) note.textContent = `Last looked ${whenText(last.at)}: ${last.text}`;
+  if (last) note.textContent = t('Last looked {when}: {result}', { when: whenText(last.at), result: last.text });
 }
 
 async function noteScan(text, retry = false) {
@@ -111,22 +111,22 @@ async function findAreas() {
       }
       if (pick) {
         await addFoundArea(place, pick).catch(async err => {
-          await noteScan(`couldn't save ${pick.built.name} (${err.message}).`, true);
+          await noteScan(t("couldn't save {name} ({message}).", { name: pick.built.name, message: err.message }), true);
           throw err;
         });
-        await noteScan(`added ${pick.built.name}.`);
+        await noteScan(t('added {name}.', { name: pick.built.name }));
         return again;
       }
       skipped.push(place.key);
     }
     if (busy && !skipped.length) {
-      await noteScan('OpenStreetMap was busy, so it will try again in an hour.', true);
+      await noteScan(t('OpenStreetMap was busy, so it will try again in an hour.'), true);
       throw busy;
     }
-    await noteScan(!places.length ? "every place you've been a few times has a street map."
-      : `none of ${skipped.length === 1 ? 'the 1 place' : `the ${skipped.length} places`} tried has a neighbourhood-sized boundary.`
-        + (busy ? ' OpenStreetMap was busy for some, so it will try again in an hour.'
-          : places.length > skipped.length ? ' More next time.' : ''), Boolean(busy));
+    await noteScan(!places.length ? t("every place you've been a few times has a street map.")
+      : tn('none of the {n} place tried has a neighbourhood-sized boundary.', 'none of the {n} places tried has a neighbourhood-sized boundary.', skipped.length)
+        + (busy ? ' ' + t('OpenStreetMap was busy for some, so it will try again in an hour.')
+          : places.length > skipped.length ? ' ' + t('More next time.') : ''), Boolean(busy));
   } finally {
     if (skipped.length) await Store.saveAreaScan({ skip: skipped }).catch(() => {});
   }
@@ -160,7 +160,7 @@ async function addFoundArea(place, { osmId, built }) {
   fillAreaSelect();
   setActiveArea(showing || saved.id);
   scheduleTrophies();
-  toast(`New street map: ${saved.name}`, `Added because you've been there ${place.runs} times. See it in Road Fill.`);
+  toast(t('New street map: {name}', { name: saved.name }), t("Added because you've been there {n} times. See it in Road Fill.", { n: place.runs }));
 }
 
 // --- GPS art ---
@@ -265,18 +265,18 @@ artFile.onchange = async () => {
   artFile.value = '';
   if (!file) return;
   if (file.size > 2e6) {
-    planStatus.textContent = 'That SVG is too big: keep it under 2 MB.';
+    planStatus.textContent = t('That SVG is too big: keep it under 2 MB.');
     return;
   }
   let traced;
   try {
     traced = await Art.trace(await file.text());
   } catch (err) {
-    planStatus.textContent = `Couldn't use ${file.name}: ${err.message}.`;
+    planStatus.textContent = t("Couldn't use {name}: {message}.", { name: file.name, message: err.message });
     return;
   }
-  const guess = file.name.replace(/\.svg$/i, '').replace(/[-_]+/g, ' ').trim() || 'My shape';
-  const name = prompt('Name this shape:', guess);
+  const guess = file.name.replace(/\.svg$/i, '').replace(/[-_]+/g, ' ').trim() || t('My shape');
+  const name = prompt(t('Name this shape:'), guess);
   if (name === null || !name.trim()) return;
   try {
     const saved = toArtShape(await Store.saveArtShape({ name: name.trim(), points: traced.points }));
@@ -284,23 +284,25 @@ artFile.onchange = async () => {
     artShapeId = saved.id;
     try { localStorage.setItem('feets-art-shape', saved.id); } catch {}
   } catch (err) {
-    planStatus.textContent = `Couldn't save the shape: ${err.message}`;
+    planStatus.textContent = t("Couldn't save the shape: {message}", { message: err.message });
     return;
   }
   fillArtShapes();
-  planStatus.textContent = `Added ${name.trim()}`
-    + (traced.pieces > 1 ? `: its ${traced.pieces} pieces are joined by short spokes, there and back` : '')
-    + (traced.dropped ? `${traced.pieces > 1 ? ', and' : ':'} ${traced.dropped} small bit${traced.dropped > 1 ? 's were' : ' was'} left out` : '')
-    + '. Only its outline is used, so the detail inside is left out.';
+  planStatus.textContent = [
+    t('Added {name}.', { name: name.trim() }),
+    traced.pieces > 1 && t('Its {n} pieces are joined by short spokes, there and back.', { n: traced.pieces }),
+    traced.dropped && tn('{n} small bit was left out.', '{n} small bits were left out.', traced.dropped),
+    t('Only its outline is used, so the detail inside is left out.'),
+  ].filter(Boolean).join(' ');
 };
 
 artDelete.onclick = async () => {
   const shape = artMine.find(s => s.id === artShapeId);
-  if (!shape || !confirm(`Delete the shape "${shape.name}"? Routes made from it are kept.`)) return;
+  if (!shape || !confirm(t('Delete the shape "{name}"? Routes made from it are kept.', { name: shape.name }))) return;
   try {
     await Store.deleteArtShape(shape.dbId);
   } catch (err) {
-    planStatus.textContent = `Couldn't delete the shape: ${err.message}`;
+    planStatus.textContent = t("Couldn't delete the shape: {message}", { message: err.message });
     return;
   }
   artMine = artMine.filter(s => s !== shape);
@@ -355,12 +357,13 @@ function showArtFit(index, { fit = true, adjusted = false } = {}) {
   artFits.shown = artSignature();
   if (fit) map.fitBounds(L.latLngBounds(r.outline), { padding: [40, 40] });
   artNext.hidden = results.length < 2;
-  const which = adjusted ? 'moved by hand' : results.length > 1 ? `fit ${index + 1} of ${results.length}` : 'placed';
+  const which = adjusted ? t('moved by hand') : results.length > 1 ? t('fit {n} of {total}', { n: index + 1, total: results.length }) : t('placed');
   const off = 1 - Art.onStreets(artFits.field, shape, r.placement);
-  planStatus.textContent = `${shape.name} in ${where}, ${which}: ${km(r.metres)}, `
-    + `on average ${Units.short(r.fid.mean, 1)} from the shape (95% within ${Units.short(r.fid.worst, 1)}). `
-    + (off > 0.15 ? `About ${Math.round(off * 100)}% of the shape is away from the streets of ${where}: move it in, or shrink it. ` : '')
-    + 'Drag ✥ to move the shape, or ⟳ to turn and resize it.';
+  planStatus.textContent = t('{shape} in {where}, {which}: {distance}, on average {mean} from the shape (95% within {worst}).', {
+    shape: shape.name, where, which, distance: km(r.metres), mean: Units.short(r.fid.mean, 1), worst: Units.short(r.fid.worst, 1),
+  }) + ' '
+    + (off > 0.15 ? t('About {percent}% of the shape is away from the streets of {where}: move it in, or shrink it.', { percent: Math.round(off * 100), where }) + ' ' : '')
+    + t('Drag ✥ to move the shape, or ⟳ to turn and resize it.');
 }
 
 // Whether it's fine to replace the route on the map without asking.
@@ -370,7 +373,7 @@ const mayReplaceForArt = () => (artFits && artFits.shown === artSignature()) || 
 // (with a message) if it can't be had.
 function artSetup() {
   if (artTheme.value === 'mine' && !artMine.length) {
-    planStatus.textContent = 'Upload an SVG first, or pick another set of shapes.';
+    planStatus.textContent = t('Upload an SVG first, or pick another set of shapes.');
     return null;
   }
   const rigor = Number(artRigor.value);
@@ -378,7 +381,7 @@ function artSetup() {
   const length = Number(artKm.value);
   if (!(length > 0)) return null;
   if (!artArea.value) {
-    planStatus.textContent = 'Add an area in Road Fill first: the art is drawn on its streets.';
+    planStatus.textContent = t('Add an area in Road Fill first: the art is drawn on its streets.');
     return null;
   }
   const g = planGraph();
@@ -397,21 +400,21 @@ document.getElementById('art-fit').onclick = async () => {
   buttons.forEach(b => { b.disabled = true; });
   try {
     const fits = await Art.fit(field, shape, { km, free: artFree.checked }, f => {
-      planStatus.textContent = `Fitting a ${shape.name.toLowerCase()} into ${where}… ${Math.round(f * 100)}%`;
+      planStatus.textContent = t('Fitting the {shape} into {where}… {percent}%', { shape: shape.name.toLowerCase(), where, percent: Math.round(f * 100) });
     });
     if (!fits.length) {
-      planStatus.textContent = `A ${length} ${Units.unit} ${shape.name.toLowerCase()} is too big for ${where}. Try a shorter one, or a bigger area.`;
+      planStatus.textContent = t('A {length} {shape} is too big for {where}. Try a shorter one, or a bigger area.', { length: `${length} ${Units.unit}`, shape: shape.name.toLowerCase(), where });
       return;
     }
     const results = [];
     for (const [k, placement] of fits.slice(0, ART_ROUTED).entries()) {
-      planStatus.textContent = `Drawing it on the streets… (${k + 1} of ${Math.min(ART_ROUTED, fits.length)})`;
+      planStatus.textContent = t('Drawing it on the streets… ({n} of {total})', { n: k + 1, total: Math.min(ART_ROUTED, fits.length) });
       await new Promise(r => setTimeout(r));
       const r = routeArt(setup, placement);
       if (r) results.push(r);
     }
     if (!results.length) {
-      planStatus.textContent = `Couldn't draw a ${shape.name.toLowerCase()} on the streets of ${where}.`;
+      planStatus.textContent = t("Couldn't draw the {shape} on the streets of {where}.", { shape: shape.name.toLowerCase(), where });
       return;
     }
     results.sort((a, b) => a.fid.mean - b.fid.mean);
@@ -432,7 +435,7 @@ document.getElementById('art-place').onclick = () => {
   const [cx, cy] = setup.field.toXY(c.lat, c.lng);
   const r = routeArt(setup, { cx, cy, s: Art.sizeFor(setup.shape, setup.km), rot: 0 });
   if (!r) {
-    planStatus.textContent = `The middle of the map isn't in ${setup.where}. Move the map there first, or pick another area.`;
+    planStatus.textContent = t("The middle of the map isn't in {where}. Move the map there first, or pick another area.", { where: setup.where });
     return;
   }
   artFits = { ...setup, results: [r], index: 0 };
@@ -473,12 +476,14 @@ function drawArtHandles(layer, outlineLine) {
     icon: L.divIcon({ className: `art-handle ${cls}`, iconSize: [26, 26], html: cls === 'move' ? '✥' : '⟳' }),
   }).addTo(layer);
   let next = { ...placement };
-  const move = handle('move', 'Drag to move the shape', [placement.cx, placement.cy]);
-  const turn = handle('turn', 'Drag to turn and resize the shape', turnAt(placement));
+  const move = handle('move', t('Drag to move the shape'), [placement.cx, placement.cy]);
+  const turn = handle('turn', t('Drag to turn and resize the shape'), turnAt(placement));
   const preview = () => {
     outlineLine.setLatLngs(Art.outline(field, shape, next));
-    planStatus.textContent = `${shape.name}: about ${Units.dist(Art.kmFor(shape, next.s) * 1000)}`
-      + (next.rot ? `, turned ${Math.round(((next.rot % 360) + 540) % 360 - 180)}°` : '') + '. Let go to draw it on the streets.';
+    const size = Units.dist(Art.kmFor(shape, next.s) * 1000);
+    planStatus.textContent = (next.rot
+      ? t('{shape}: about {distance}, turned {degrees}°.', { shape: shape.name, distance: size, degrees: Math.round(((next.rot % 360) + 540) % 360 - 180) })
+      : t('{shape}: about {distance}.', { shape: shape.name, distance: size })) + ' ' + t('Let go to draw it on the streets.');
   };
   move.on('drag', e => {
     [next.cx, next.cy] = field.toXY(e.latlng.lat, e.latlng.lng);
@@ -496,11 +501,11 @@ function drawArtHandles(layer, outlineLine) {
       drawPlan();  // put the handles back where they were
       return;
     }
-    planStatus.textContent = 'Drawing it on the streets…';
+    planStatus.textContent = t('Drawing it on the streets…');
     setTimeout(() => {
       const r = routeArt(artFits, { ...next });
       if (!r) {
-        planStatus.textContent = "That's off the streets of the area. Move it back in.";
+        planStatus.textContent = t("That's off the streets of the area. Move it back in.");
         drawPlan();
         return;
       }
@@ -579,9 +584,9 @@ function offerRaces(track, box, popup) {
   const list = document.createElement('div');
   list.className = 'race-choices';
   if (!others.length) {
-    list.textContent = 'None of your other activities follow this route from the same start.';
+    list.textContent = t('None of your other activities follow this route from the same start.');
   } else {
-    list.append(Object.assign(document.createElement('small'), { textContent: 'Race against:' }));
+    list.append(Object.assign(document.createElement('small'), { textContent: t('Race against:') }));
     for (const other of others.slice(0, 8)) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -602,7 +607,7 @@ function offerRaces(track, box, popup) {
 // metres along: { track, t, lat, lon, d, finish }.
 async function raceRunner(track) {
   const points = (await Store.trackPoints(track.id)).filter(p => p[3] != null);
-  if (points.length < 2) throw new Error(`"${track.name}" has no times to race with.`);
+  if (points.length < 2) throw new Error(t('"{name}" has no times to race with.', { name: track.name }));
   const t0 = points[0][3];
   const r = { track, t: [], lat: [], lon: [], d: [] };
   let along = 0;
@@ -736,16 +741,17 @@ function showRace() {
   let gap;
   if (at >= you.finish && at >= ghost.finish) {
     const diff = Math.round(you.finish - ghost.finish);
-    gap = diff === 0 ? `A dead heat at ${clock(you.finish)}.`
-      : `${diff < 0 ? a : b} was faster by ${clock(Math.abs(diff))}: ${clock(you.finish)} against ${clock(ghost.finish)}.`;
+    gap = diff === 0 ? t('A dead heat at {time}.', { time: clock(you.finish) })
+      : t('{who} was faster by {gap}: {time} against {other}.', { who: diff < 0 ? a : b, gap: clock(Math.abs(diff)), time: clock(you.finish), other: clock(ghost.finish) });
   } else {
     // Ahead by distance now, and by time: how much later the other got that far.
     const lead = here[0].d - here[1].d;
     const [front, back] = lead >= 0 ? [0, 1] : [1, 0];
     const seconds = Math.round((runnerWhen(runners[back], here[front].d) - at));
     const who = front === 0 ? a : b;
-    gap = Math.abs(lead) < 5 ? 'Neck and neck.'
-      : `${who} ahead by ${km(Math.abs(lead))}` + (at < runners[back].finish && seconds > 0 ? ` (${clock(seconds)})` : '') + '.';
+    gap = Math.abs(lead) < 5 ? t('Neck and neck.')
+      : at < runners[back].finish && seconds > 0 ? t('{who} ahead by {distance} ({time}).', { who, distance: km(Math.abs(lead)), time: clock(seconds) })
+        : t('{who} ahead by {distance}.', { who, distance: km(Math.abs(lead)) });
   }
   bar.querySelector('.race-gap').textContent = gap;
 }
@@ -815,8 +821,8 @@ async function updateSegments() {
     await Store.saveSegmentEfforts(seg.id, found).catch(() => {});
     const best = segmentEfforts(seg)[0];
     if (!firstLook && best && found[best.track.id] && (!before || best.seconds < before.seconds)) {
-      toast(`🏅 New best on ${seg.name}: ${clock(best.seconds)}`,
-        before ? `${clock(before.seconds - best.seconds)} faster than your old best.` : 'Your first time on it.');
+      toast('🏅 ' + t('New best on {name}: {time}', { name: seg.name, time: clock(best.seconds) }),
+        before ? t('{time} faster than your old best.', { time: clock(before.seconds - best.seconds) }) : t('Your first time on it.'));
     }
     renderSegments();
   }
@@ -836,7 +842,7 @@ function renderSegments() {
     li.innerHTML = '<div class="segment-head"><strong></strong><span class="best"></span></div><small></small>';
     li.querySelector('strong').textContent = seg.name;
     li.querySelector('.best').textContent = efforts.length ? clock(efforts[0].seconds) : '–';
-    li.querySelector('small').textContent = `${km(seg.distance)} · ${efforts.length ? `${efforts.length} effort${efforts.length === 1 ? '' : 's'}` : 'no efforts yet'}`;
+    li.querySelector('small').textContent = `${km(seg.distance)} · ` + (efforts.length ? tn('{n} effort', '{n} efforts', efforts.length) : t('no efforts yet'));
     li.querySelector('.segment-head').onclick = () => {
       segmentOpen = segmentOpen === seg.id ? null : seg.id;
       renderSegments();
@@ -863,22 +869,22 @@ function segmentDetail(seg, efforts) {
     row.title = e.track.name;
     return row;
   }));
-  if (!efforts.length) table.append(Object.assign(document.createElement('li'), { textContent: 'None yet: checking your activities…' }));
+  if (!efforts.length) table.append(Object.assign(document.createElement('li'), { textContent: t('None yet: checking your activities…') }));
   const tools = document.createElement('div');
   tools.className = 'segment-tools';
   const button = (text, onclick) => Object.assign(document.createElement('button'), { type: 'button', className: 'link-button', textContent: text, onclick });
   tools.append(
-    button('Show', () => showSegment(seg)),
-    button('Rename', async () => {
-      const name = await askName('Rename segment', seg.name, 'Rename');
+    button(t('Show'), () => showSegment(seg)),
+    button(t('Rename'), async () => {
+      const name = await askName(t('Rename segment'), seg.name, t('Rename'));
       if (!name) return;
       try {
         Object.assign(seg, { name: (await Store.renameSegment(seg.id, name)).name });
         renderSegments();
       } catch (err) { alert(err.message); }
     }),
-    button('Delete', async () => {
-      if (!confirm(`Delete the segment "${seg.name}" and its times?`)) return;
+    button(t('Delete'), async () => {
+      if (!confirm(t('Delete the segment "{name}" and its times?', { name: seg.name }))) return;
       try {
         await Store.deleteSegment(seg.id);
         segments = segments.filter(s => s !== seg);
@@ -886,7 +892,7 @@ function segmentDetail(seg, efforts) {
       } catch (err) { alert(err.message); }
     }),
   );
-  if (efforts.length > 10) tools.prepend(Object.assign(document.createElement('small'), { textContent: `Fastest 10 of ${efforts.length}.` }));
+  if (efforts.length > 10) tools.prepend(Object.assign(document.createElement('small'), { textContent: t('Fastest 10 of {total}.', { total: efforts.length }) }));
   box.append(table, tools);
   return box;
 }
@@ -910,16 +916,19 @@ async function startSegmentPick(track) {
   if (pointEdit) endPointEdit();
   if (mapMode !== 'tracks') setMode('tracks');
   const timed = (await Store.trackPoints(track.id)).filter(p => p[3] != null);
-  if (timed.length < 2) throw new Error(`"${track.name}" has no times to make a segment from.`);
+  if (timed.length < 2) throw new Error(t('"{name}" has no times to make a segment from.', { name: track.name }));
   const layer = L.layerGroup().addTo(map);
   const line = L.polyline(timed.map(p => [p[0], p[1]]), { color: '#8e24aa', weight: 5, opacity: 0.6, interactive: false }).addTo(layer);
   const piece = L.polyline([], { color: '#ff6d00', weight: 8, opacity: 0.9, interactive: false }).addTo(layer);
   const ends = L.layerGroup().addTo(layer);
   const panel = L.DomUtil.create('div', 'point-edit');
-  panel.innerHTML = '<strong>Making a segment</strong><span class="step"></span>'
-    + '<div><button type="button">Save</button><button class="link-button" type="button">Cancel</button></div>';
+  panel.innerHTML = '<strong></strong><span class="step"></span>'
+    + '<div><button type="button"></button><button class="link-button" type="button"></button></div>';
+  panel.querySelector('strong').textContent = t('Making a segment');
   const step = panel.querySelector('.step');
   const [save, cancel] = panel.querySelectorAll('button');
+  save.textContent = t('Save');
+  cancel.textContent = t('Cancel');
   L.DomEvent.disableClickPropagation(panel);
   const control = L.control({ position: 'topright' });
   control.onAdd = () => panel;
@@ -928,7 +937,7 @@ async function startSegmentPick(track) {
   soloId = -1;  // just this activity's line while picking
   render();
   segmentPick = { track, timed, layer, control, solo, from: null, to: null, cut: null };
-  step.textContent = 'Click the purple line where the segment starts.';
+  step.textContent = t('Click the purple line where the segment starts.');
   save.disabled = true;
 
   // The point of the line nearest a click, if the click was near the line.
@@ -943,7 +952,7 @@ async function startSegmentPick(track) {
   segmentPick.onClick = e => {
     const i = nearest(e.latlng);
     if (i < 0) {
-      step.textContent = 'Click on the purple line, or a little closer to it.';
+      step.textContent = t('Click on the purple line, or a little closer to it.');
       return;
     }
     const pick = segmentPick;
@@ -954,7 +963,7 @@ async function startSegmentPick(track) {
       if (k !== null) L.circleMarker([timed[k][0], timed[k][1]], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff6d00', fillOpacity: 1, interactive: false }).addTo(ends);
     }
     if (pick.to === null) {
-      step.textContent = 'Now click where it ends.';
+      step.textContent = t('Now click where it ends.');
       return;
     }
     pick.cut = Segments.cut(timed, pick.from, pick.to);
@@ -964,16 +973,16 @@ async function startSegmentPick(track) {
     save.disabled = !ok;
     const time = Math.abs(timed[pick.to][3] - timed[pick.from][3]);
     step.textContent = !ok
-      ? (pick.cut.distance < Segments.MIN ? `That's ${km(pick.cut.distance)}: make it at least ${km(Segments.MIN)}.`
-        : pick.cut.distance > Segments.MAX ? `That's ${km(pick.cut.distance)}: keep it under ${km(Segments.MAX)}.`
-          : 'Its start and end are too close together: a segment can’t be a loop.')
-      : `${km(pick.cut.distance)}, ${clock(time)} this time. Save it, or click again to move the end.`;
+      ? (pick.cut.distance < Segments.MIN ? t("That's {distance}: make it at least {min}.", { distance: km(pick.cut.distance), min: km(Segments.MIN) })
+        : pick.cut.distance > Segments.MAX ? t("That's {distance}: keep it under {max}.", { distance: km(pick.cut.distance), max: km(Segments.MAX) })
+          : t('Its start and end are too close together: a segment can’t be a loop.'))
+      : t('{distance}, {time} this time. Save it, or click again to move the end.', { distance: km(pick.cut.distance), time: clock(time) });
   };
   map.on('click', segmentPick.onClick);
   cancel.onclick = () => stopSegmentPick();
   save.onclick = async () => {
     const pick = segmentPick;
-    const name = await askName('Name this segment', `${track.name} segment`, 'Save');
+    const name = await askName(t('Name this segment'), t('{name} segment', { name: track.name }), t('Save'));
     if (!name) return;
     try {
       const seg = await Store.saveSegment({ name, points: pick.cut.points, distance: pick.cut.distance });

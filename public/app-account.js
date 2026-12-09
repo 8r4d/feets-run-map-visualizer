@@ -82,7 +82,7 @@ function showAuth(mode, options = {}) {
   }
   usernameInput.readOnly = Boolean(options.username);
   if (options.username) usernameInput.value = options.username;
-  passwordInput.placeholder = mode === 'login' ? 'Password' : 'New password (8+ characters)';
+  passwordInput.placeholder = mode === 'login' ? t('Password') : t('New password (8+ characters)');
   passwordInput.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   document.getElementById('auth-forgot').hidden = !m.forgot;
   document.getElementById('auth-cancel').hidden = !m.cancel;
@@ -108,7 +108,7 @@ async function loadTracks() {
     render();
     if (!home) fitAll();
   } catch (err) {
-    document.getElementById('summary').textContent = 'Could not load tracks: ' + err.message;
+    document.getElementById('summary').textContent = t('Could not load tracks: {message}', { message: err.message });
   }
 }
 
@@ -124,7 +124,7 @@ async function showPublicView(user) {
   applyFade();
   const expiry = document.getElementById('view-expiry');
   expiry.hidden = !user.expiresAt;
-  if (user.expiresAt) expiry.textContent = `This link expires ${whenText(user.expiresAt)}.`;
+  if (user.expiresAt) expiry.textContent = t('This link expires {when}.', { when: whenText(user.expiresAt) });
   await loadRoutes();
   await loadStarts();
   await loadNotes();
@@ -139,8 +139,8 @@ async function signedIn(user) {
   authForm.reset();
   // A view link keeps its code in the address, so it can be bookmarked.
   if (location.search && !user.viewLink) history.replaceState(null, '', location.pathname);
-  document.getElementById('user-name').textContent = user.viewLink ? `${user.owner}'s map`
-    : user.readOnly ? `${user.username} (view-only: ${user.owner}'s map)` : user.username;
+  document.getElementById('user-name').textContent = user.viewLink ? t("{name}'s map", { name: user.owner })
+    : user.readOnly ? t("{username} (view-only: {name}'s map)", { username: user.username, name: user.owner }) : user.username;
   document.getElementById('user-bar').firstElementChild.firstChild.textContent = (user.viewLink ? t('Viewing') : t('Signed in as')) + ' ';
   document.getElementById('logout').textContent = user.viewLink ? t('Log in') : t('Log out');
   document.body.classList.toggle('read-only', Boolean(user.readOnly));
@@ -266,15 +266,15 @@ async function refreshStrava() {
   document.getElementById('strava-connected').hidden = !status.connected;
   document.getElementById('welcome-strava').hidden = !status.configured || status.connected;
   document.getElementById('welcome-strava-import').hidden = !status.configured || !status.connected;
-  stravaStatus.textContent = status.connected ? `Connected as ${status.athlete}` : '';
+  stravaStatus.textContent = status.connected ? t('Connected as {name}', { name: status.athlete }) : '';
 
   // Automatic import (Strava's webhook) is one switch for the whole site: the admin flips it.
   stravaAutoImport = status.autoImport;
   const isAdmin = Boolean(currentUser && currentUser.isAdmin);
   document.getElementById('strava-auto').hidden = !status.connected || !(status.autoImport || isAdmin);
   document.getElementById('strava-auto-text').textContent = status.autoImport
-    ? 'New Strava activities are imported automatically.'
-    : 'Automatic import is off.';
+    ? t('New Strava activities are imported automatically.')
+    : t('Automatic import is off.');
   stravaAutoToggle.hidden = !isAdmin;
   stravaAutoToggle.textContent = status.autoImport ? t('Turn off') : t('Turn on');
   return status;
@@ -284,7 +284,7 @@ async function initStrava() {
   try {
     const status = await refreshStrava();
     // Just came back from Strava's approval screen?
-    if (stravaResult === 'error') stravaStatus.textContent = stravaMessage || 'Could not connect to Strava.';
+    if (stravaResult === 'error') stravaStatus.textContent = stravaMessage || t('Could not connect to Strava.');
     // Pick up where the last import stopped, and anything new since.
     if (status.connected) importFromStrava({ fit: stravaResult === 'connected' });
     stravaResult = null;
@@ -299,7 +299,7 @@ function resumeAfterRateLimit(total) {
   const next = new Date(now);
   next.setMinutes(Math.floor(now.getMinutes() / 15) * 15 + 15, 30, 0);
   const at = next.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  stravaStatus.textContent = `Imported ${total}. Strava's rate limit was reached: continuing at ${at} while this page stays open.`;
+  stravaStatus.textContent = t("Imported {n}. Strava's rate limit was reached: continuing at {time} while this page stays open.", { n: total, time: at });
   clearTimeout(stravaResumeTimer);
   stravaResumeTimer = setTimeout(() => importFromStrava(), next - now);
 }
@@ -314,7 +314,7 @@ async function importFromStrava({ fit = false } = {}) {
   let total = 0;
   try {
     for (;;) {
-      stravaStatus.textContent = `Checking Strava… ${total} imported so far`;
+      stravaStatus.textContent = t('Checking Strava… {n} imported so far', { n: total });
       const result = await Store.stravaSync();
       result.tracks.forEach(show);
       total += result.tracks.length;
@@ -327,13 +327,13 @@ async function importFromStrava({ fit = false } = {}) {
       if (result.done) break;
     }
     stravaStatus.textContent = total
-      ? `Imported ${total} new ${total === 1 ? 'activity' : 'activities'} from Strava.`
-      : 'Up to date with Strava.';
+      ? tn('Imported {n} new activity from Strava.', 'Imported {n} new activities from Strava.', total)
+      : t('Up to date with Strava.');
     if (total && fit) fitAll();
     // Renames on Strava: the newest 200 are checked on each visit.
     refreshStravaNames({ all: false });
   } catch (err) {
-    stravaStatus.textContent = `Strava import stopped after ${total}: ${err.message}`;
+    stravaStatus.textContent = t('Strava import stopped after {n}: {message}', { n: total, message: err.message });
     refreshStrava().catch(() => {});
   } finally {
     stravaImporting = false;
@@ -358,7 +358,7 @@ async function refreshStravaNames({ all }) {
   let before = 0, checked = 0, renamed = 0;
   try {
     for (;;) {
-      if (all) stravaStatus.textContent = `Checking names on Strava… ${checked} activities so far`;
+      if (all) stravaStatus.textContent = t('Checking names on Strava… {n} activities so far', { n: checked });
       const result = await Store.stravaRefresh(before);
       if (currentUser !== user) return;
       checked += result.checked;
@@ -372,19 +372,20 @@ async function refreshStravaNames({ all }) {
       }
       if (result.changed.length) render();  // puts the rebuilt layers back on the map
       if (result.rateLimited) {
-        if (all) stravaStatus.textContent = `Strava's rate limit was reached after ${checked} activities. Try again in 15 minutes.`;
+        if (all) stravaStatus.textContent = t("Strava's rate limit was reached after {n} activities. Try again in 15 minutes.", { n: checked });
         return;
       }
       before = result.next;
       if (!all || !before) break;
     }
     if (all) {
-      stravaStatus.textContent = `Checked ${checked} activities: ${renamed ? `${renamed} renamed or retyped.` : 'all names up to date.'}`;
+      stravaStatus.textContent = renamed ? t('Checked {n} activities: {renamed} renamed or retyped.', { n: checked, renamed })
+        : t('Checked {n} activities: all names up to date.', { n: checked });
     } else if (renamed) {
-      stravaStatus.textContent = `Up to date with Strava, and picked up ${renamed} ${renamed === 1 ? 'rename' : 'renames'}.`;
+      stravaStatus.textContent = tn('Up to date with Strava, and picked up {n} rename.', 'Up to date with Strava, and picked up {n} renames.', renamed);
     }
   } catch (err) {
-    if (all) stravaStatus.textContent = `Couldn't check names: ${err.message}`;
+    if (all) stravaStatus.textContent = t("Couldn't check names: {message}", { message: err.message });
     else console.error('Strava names:', err);
   } finally {
     stravaRefreshing = false;
@@ -395,7 +396,7 @@ async function refreshStravaNames({ all }) {
 document.getElementById('strava-refresh').onclick = () => refreshStravaNames({ all: true });
 
 document.getElementById('strava-disconnect').onclick = async () => {
-  if (!confirm('Disconnect Strava? Tracks you already imported stay in feets.')) return;
+  if (!confirm(t('Disconnect Strava? Tracks you already imported stay in feets.'))) return;
   try {
     clearTimeout(stravaResumeTimer);
     await Store.stravaDisconnect();
@@ -407,7 +408,7 @@ document.getElementById('strava-disconnect').onclick = async () => {
 
 stravaAutoToggle.onclick = async () => {
   const turnOn = !stravaAutoImport;
-  if (!turnOn && !confirm('Turn off automatic import? New activities will then only arrive when someone opens feets.')) return;
+  if (!turnOn && !confirm(t('Turn off automatic import? New activities will then only arrive when someone opens feets.'))) return;
   stravaAutoToggle.disabled = true;
   try {
     await Store.stravaAutoImport(turnOn);
@@ -433,7 +434,7 @@ authForm.onsubmit = async e => {
       await Store.changePassword(currentInput.value, password);
       auth.hidden = true;
       authForm.reset();
-      alert('Your password has been changed.');
+      alert(t('Your password has been changed.'));
       return;
     }
     let user;
@@ -465,9 +466,8 @@ async function invite(viewer) {
     const code = await Store.createInvite(viewer);
     prompt(
       viewer
-        ? "Send this link to the person you're inviting. They'll see your tracks and areas but can't change, " +
-          'import, download or delete anything. It works once, within 7 days:'
-        : "Send this link to the person you're inviting. It works once, within 7 days:",
+        ? t("Send this link to the person you're inviting. They'll see your tracks and areas but can't change, import, download or delete anything. It works once, within 7 days:")
+        : t("Send this link to the person you're inviting. It works once, within 7 days:"),
       `${location.origin}${location.pathname}?invite=${code}`
     );
     loadAdmin();
@@ -503,8 +503,8 @@ function accountRow(name, details, actions) {
   return li;
 }
 
-const linkExpiry = link => (!link.expiresAt ? 'no expiry'
-  : link.expiresAt < Date.now() ? 'expired' : `until ${whenText(link.expiresAt)}`);
+const linkExpiry = link => (!link.expiresAt ? t('no expiry')
+  : link.expiresAt < Date.now() ? t('expired') : t('until {when}', { when: whenText(link.expiresAt) }));
 
 // View links: the map for people without an account, e.g. a running club.
 async function loadViewLinks() {
@@ -515,9 +515,9 @@ async function loadViewLinks() {
   const list = document.getElementById('view-link-list');
   list.hidden = !links.length;
   list.replaceChildren(...links.map(link => accountRow(link.label, linkExpiry(link), [
-    ['Copy link', () => prompt('Anyone with this link can see your map, tracks and routes:', viewUrl(link.code))],
-    ['Turn off', async () => {
-      if (!confirm(`Turn off the "${link.label}" link? Anyone using it will see the login screen instead.`)) return;
+    [t('Copy link'), () => prompt(t('Anyone with this link can see your map, tracks and routes:'), viewUrl(link.code))],
+    [t('Turn off'), async () => {
+      if (!confirm(t('Turn off the "{name}" link? Anyone using it will see the login screen instead.', { name: link.label }))) return;
       await Store.deleteViewLink(link.code).catch(err => alert(err.message));
       loadViewLinks();
       loadAdmin();
@@ -558,54 +558,53 @@ async function loadAdmin() {
   };
 
   const users = data.users.map(u => {
-    const kind = u.kind === 'admin' ? 'Admin' : u.kind === 'viewer' ? `Viewer of ${u.owner || 'nobody'}` : 'Member';
+    const kind = u.kind === 'admin' ? t('Admin') : u.kind === 'viewer' ? t('Viewer of {name}', { name: u.owner || t('nobody') }) : t('Member');
     const details = [kind, u.kind === 'viewer' ? '' : `${u.tracks} tracks`, `joined ${joinedDate(u.createdAt)}`, u.signedIn ? 'signed in' : '']
       .filter(Boolean).join(' · ');
     const actions = [];
     if (u.kind !== 'admin') {
-      actions.push(['Reset password', () => resetLinkFor(u.username)]);
-      if (u.signedIn) actions.push(['Sign out', () => {
-        if (confirm(`Log ${u.username} out on every device? They can log in again.`)) act(Store.adminSignOutUser, u.id);
+      actions.push([t('Reset password'), () => resetLinkFor(u.username)]);
+      if (u.signedIn) actions.push([t('Sign out'), () => {
+        if (confirm(t('Log {name} out on every device? They can log in again.', { name: u.username }))) act(Store.adminSignOutUser, u.id);
       }]);
-      actions.push(['Delete', () => {
+      actions.push([t('Delete'), () => {
         if (u.kind === 'viewer') {
-          if (confirm(`Delete the view-only account ${u.username}? They won't be able to log in any more.`)) act(Store.adminDeleteUser, u.id);
+          if (confirm(t("Delete the view-only account {name}? They won't be able to log in any more.", { name: u.username }))) act(Store.adminDeleteUser, u.id);
           return;
         }
-        const typed = prompt(`Delete ${u.username} and everything of theirs: ${u.tracks} tracks, their routes, areas, `
-          + "segments, shapes, trophies, Strava connection and view links. This can't be undone.\n\n"
-          + `Type ${u.username} to delete:`);
+        const typed = prompt(t("Delete {name} and everything of theirs: {n} tracks, their routes, areas, segments, shapes, trophies, Strava connection and view links. This can't be undone.", { name: u.username, n: u.tracks })
+          + '\n\n' + t('Type {name} to delete:', { name: u.username }));
         if (typed === null) return;
         if (typed.trim() !== u.username) {
-          alert("That isn't the username, so nothing was deleted.");
+          alert(t("That isn't the username, so nothing was deleted."));
           return;
         }
         act(Store.adminDeleteUser, u.id);
       }, true]);
     }
-    return accountRow(u.username + (u.self ? ' (you)' : ''), details, actions);
+    return accountRow(u.username + (u.self ? ' ' + t('(you)') : ''), details, actions);
   });
 
-  const links = data.viewLinks.map(link => accountRow(link.label, `${link.owner || 'deleted account'}'s map · ${linkExpiry(link)}`, [
-    ['Copy link', () => prompt('Anyone with this link can see the map, tracks and routes:', viewUrl(link.code))],
-    ['Turn off', () => {
-      if (confirm(`Turn off the "${link.label}" link to ${link.owner}'s map? Anyone using it will see the login screen instead.`)) {
+  const links = data.viewLinks.map(link => accountRow(link.label, t("{name}'s map", { name: link.owner || t('deleted account') }) + ` · ${linkExpiry(link)}`, [
+    [t('Copy link'), () => prompt(t('Anyone with this link can see the map, tracks and routes:'), viewUrl(link.code))],
+    [t('Turn off'), () => {
+      if (confirm(t("Turn off the \"{name}\" link to {owner}'s map? Anyone using it will see the login screen instead.", { name: link.label, owner: link.owner }))) {
         act(Store.adminDeleteViewLink, link.code);
       }
     }, true],
   ]));
 
-  const invites = data.invites.map(inv => accountRow(inv.kind === 'viewer' ? 'Viewer invite' : 'Member invite', `made ${joinedDate(inv.createdAt)}`, [
-    ['Copy link', () => prompt('The invite link. It works once, within 7 days of being made:', `${location.origin}${location.pathname}?invite=${inv.code}`)],
-    ['Cancel invite', () => {
-      if (confirm('Cancel this invite? The link will stop working.')) act(Store.adminDeleteInvite, inv.code);
+  const invites = data.invites.map(inv => accountRow(inv.kind === 'viewer' ? t('Viewer invite') : t('Member invite'), t('made {date}', { date: joinedDate(inv.createdAt) }), [
+    [t('Copy link'), () => prompt(t('The invite link. It works once, within 7 days of being made:'), `${location.origin}${location.pathname}?invite=${inv.code}`)],
+    [t('Cancel invite'), () => {
+      if (confirm(t('Cancel this invite? The link will stop working.'))) act(Store.adminDeleteInvite, inv.code);
     }, true],
   ]));
 
   box.replaceChildren(
-    ...group('Accounts', users, 'No accounts.'),
-    ...group('View links', links, 'No view links.'),
-    ...group('Unused invites', invites, 'No unused invites.'),
+    ...group(t('Accounts'), users, t('No accounts.')),
+    ...group(t('View links'), links, t('No view links.')),
+    ...group(t('Unused invites'), invites, t('No unused invites.')),
   );
 }
 
@@ -623,20 +622,22 @@ const picksExpiry = () => Boolean(currentUser && currentUser.isAdmin);
 // turned off, or null if cancelled. Not asked unless picksExpiry().
 function askExpiry() {
   if (!picksExpiry()) return VIEW_LINK_DAYS;
-  const answer = prompt('Stop the link working after how many days? Leave blank to keep it until you turn it off.', '');
+  const answer = prompt(t('Stop the link working after how many days? Leave blank to keep it until you turn it off.'), '');
   if (answer === null) return null;
   if (!answer.trim()) return 0;
   const days = Number(answer);
   if (Number.isInteger(days) && days >= 1 && days <= 365) return days;
-  alert('Enter a whole number of days, from 1 to 365.');
+  alert(t('Enter a whole number of days, from 1 to 365.'));
   return null;
 }
 
 // Makes a view link, asking for a name unless given one; resolves to
 // { code, days }, or null.
 async function createViewLink(label = null, days = null) {
-  label ??= prompt("Name this link, e.g. who it's for. Anyone with it can see your map, tracks and routes "
-    + 'without logging in, ' + (picksExpiry() ? 'until you turn it off or it expires.' : `for ${VIEW_LINK_DAYS} days or until you turn it off.`), 'Club');
+  label ??= prompt(picksExpiry()
+    ? t("Name this link, e.g. who it's for. Anyone with it can see your map, tracks and routes without logging in, until you turn it off or it expires.")
+    : t("Name this link, e.g. who it's for. Anyone with it can see your map, tracks and routes without logging in, for {n} days or until you turn it off.", { n: VIEW_LINK_DAYS }),
+    t('Club'));
   if (!label || !label.trim()) return null;
   days ??= askExpiry();
   if (days === null) return null;
@@ -651,8 +652,8 @@ async function createViewLink(label = null, days = null) {
 }
 
 const worksUntil = days => days
-  ? `It stops working in ${days} day${days === 1 ? '' : 's'} (${whenText(Date.now() + days * 86400000)})`
-  : 'It works until you turn it off under Account';
+  ? tn('It stops working in {n} day ({when})', 'It stops working in {n} days ({when})', days, { when: whenText(Date.now() + days * 86400000) })
+  : t('It works until you turn it off under Account');
 
 // --- Virtual races ---
 // A race is one of your routes and a few days to run it in. Its page
@@ -667,8 +668,12 @@ const dateValue = ms => { const d = new Date(ms); return `${d.getFullYear()}-${S
 const dayStart = value => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 
 function raceState(race, now = Date.now()) {
-  return now < race.startsAt ? `starts ${dayText(race.startsAt)}` : now <= race.endsAt ? 'open' : 'finished';
+  return now < race.startsAt ? 'upcoming' : now <= race.endsAt ? 'open' : 'finished';
 }
+
+const raceStateText = race => ({
+  upcoming: t('starts {date}', { date: dayText(race.startsAt) }), open: t('open'), finished: t('finished'),
+})[raceState(race)];
 
 async function loadRaces() {
   let races = [];
@@ -679,32 +684,32 @@ async function loadRaces() {
   list.hidden = !races.length;
   list.replaceChildren(...races.map(race => {
     const days = `${dayText(race.startsAt)} – ${dayText(race.endsAt)}`;
-    const entries = `${race.entries} ${race.entries === 1 ? 'time' : 'times'}`;
+    const entries = tn('{n} time', '{n} times', race.entries);
     const actions = [
-      ['Open', () => window.open(raceUrl(race.code), '_blank', 'noopener')],
-      ['Copy link', () => copyRaceLink(race)],
-      ['Change', () => raceDialog({ race })],
+      [t('Open'), () => window.open(raceUrl(race.code), '_blank', 'noopener')],
+      [t('Copy link'), () => copyRaceLink(race)],
+      [t('Change'), () => raceDialog({ race })],
     ];
-    if (raceState(race) === 'open') actions.push(['End now', async () => {
-      if (!confirm(`End "${race.name}" now? Runs after this won't count.`)) return;
+    if (raceState(race) === 'open') actions.push([t('End now'), async () => {
+      if (!confirm(t("End \"{name}\" now? Runs after this won't count.", { name: race.name }))) return;
       await Store.updateRace(race.id, { endsAt: Date.now() }).catch(err => alert(err.message));
       loadRaces();
     }]);
-    actions.push(['Delete', async () => {
-      if (!confirm(`Delete the race "${race.name}" and its ${entries}? Its link will stop working.`)) return;
+    actions.push([t('Delete'), async () => {
+      if (!confirm(t('Delete the race "{name}" and its {entries}? Its link will stop working.', { name: race.name, entries }))) return;
       await Store.deleteRace(race.id).catch(err => alert(err.message));
       loadRaces();
     }, true]);
-    return accountRow(`🏁 ${race.name}`, `${days} · ${raceState(race)} · ${km(race.distance)} · ${entries}`, actions);
+    return accountRow(`🏁 ${race.name}`, `${days} · ${raceStateText(race)} · ${km(race.distance)} · ${entries}`, actions);
   }));
 }
 
 async function copyRaceLink(race) {
   try {
     await navigator.clipboard.writeText(raceUrl(race.code));
-    alert(`Link to "${race.name}" copied. Anyone with it can see the leaderboard and enter.`);
+    alert(t('Link to "{name}" copied. Anyone with it can see the leaderboard and enter.', { name: race.name }));
   } catch {
-    prompt('Anyone with this link can see the leaderboard and enter:', raceUrl(race.code));
+    prompt(t('Anyone with this link can see the leaderboard and enter:'), raceUrl(race.code));
   }
 }
 
@@ -714,12 +719,11 @@ function raceDialog({ route, race }) {
   const name = document.getElementById('race-dialog-name');
   const from = document.getElementById('race-dialog-from');
   const to = document.getElementById('race-dialog-to');
-  document.getElementById('race-dialog-title').textContent = race ? 'Change the race' : 'Make a virtual race';
-  document.getElementById('race-dialog-ok').textContent = race ? 'Save' : 'Make the race';
+  document.getElementById('race-dialog-title').textContent = race ? t('Change the race') : t('Make a virtual race');
+  document.getElementById('race-dialog-ok').textContent = race ? t('Save') : t('Make the race');
   document.getElementById('race-dialog-note').textContent = race
-    ? 'Times already in stay, even if their runs are now outside the dates.'
-    : `On "${route.name}" (${km(route.distance)}). Anyone with the race's link can upload a run of it between these days `
-      + "and get a time, from the start to the finish along the route. Only their name and time are kept, not their run.";
+    ? t('Times already in stay, even if their runs are now outside the dates.')
+    : t("On \"{name}\" ({distance}). Anyone with the race's link can upload a run of it between these days and get a time, from the start to the finish along the route. Only their name and time are kept, not their run.", { name: route.name, distance: km(route.distance) });
   name.value = race ? race.name : route.name;
   from.value = dateValue(race ? race.startsAt : Date.now());
   to.value = dateValue(race ? race.endsAt : Date.now() + 7 * 86400000);
@@ -733,7 +737,7 @@ function raceDialog({ route, race }) {
     try {
       const saved = race ? await Store.updateRace(race.id, changes) : await Store.createRace({ routeId: route.id, ...changes });
       loadRaces();
-      if (!race) prompt(`"${saved.name}" is ready. Send this link to whoever's racing:`, raceUrl(saved.code));
+      if (!race) prompt(t("\"{name}\" is ready. Send this link to whoever's racing:", { name: saved.name }), raceUrl(saved.code));
     } catch (err) {
       alert(err.message);
     }
@@ -742,7 +746,7 @@ function raceDialog({ route, race }) {
 
 document.getElementById('view-link-create').onclick = async () => {
   const link = await createViewLink();
-  if (link) prompt(`Send this link. ${worksUntil(link.days)}:`, viewUrl(link.code));
+  if (link) prompt(t('Send this link. {expiry}:', { expiry: worksUntil(link.days) }), viewUrl(link.code));
 };
 
 // A link that opens one saved route. With no expiry it uses your newest view
@@ -755,10 +759,10 @@ async function shareRoute(r) {
     links = await Store.viewLinks();
   } catch {}
   const lasting = links.find(l => !l.expiresAt);
-  const link = days ? await createViewLink(`Route: ${r.name}`, days)
+  const link = days ? await createViewLink(t('Route: {name}', { name: r.name }), days)
     : lasting ? { code: lasting.code, days: 0 }
-    : confirm('Sharing a route needs a view link, which also shows your whole map. Make one?') && await createViewLink(null, 0);
-  if (link) prompt(`Send this link to open "${r.name}". ${worksUntil(link.days)}:`, viewUrl(link.code, r.id));
+    : confirm(t('Sharing a route needs a view link, which also shows your whole map. Make one?')) && await createViewLink(null, 0);
+  if (link) prompt(t('Send this link to open "{name}". {expiry}:', { name: r.name, expiry: worksUntil(link.days) }), viewUrl(link.code, r.id));
 }
 
 document.getElementById('invite').onclick = () => invite(false);
@@ -776,7 +780,7 @@ document.getElementById('auth-cancel').onclick = () => {
 };
 
 document.getElementById('reset-link').onclick = () => {
-  const username = prompt('Make a password reset link for which username?');
+  const username = prompt(t('Make a password reset link for which username?'));
   if (username && username.trim()) resetLinkFor(username.trim());
 };
 
@@ -784,7 +788,7 @@ async function resetLinkFor(username) {
   try {
     const result = await Store.createResetLink(username);
     prompt(
-      `Send this link to ${result.username}. It works once, within 48 hours, and lets them choose a new password:`,
+      t('Send this link to {name}. It works once, within 48 hours, and lets them choose a new password:', { name: result.username }),
       `${location.origin}${location.pathname}?reset=${result.code}`
     );
   } catch (err) {
@@ -830,7 +834,7 @@ async function openHelp(href) {
     helpContent.replaceChildren(...doc.body.childNodes);
     helpContent.scrollTop = 0;
   } catch (err) {
-    helpContent.textContent = `Couldn't load this help page (${err.message}).`;
+    helpContent.textContent = t("Couldn't load this help page ({message}).", { message: err.message });
   }
 }
 

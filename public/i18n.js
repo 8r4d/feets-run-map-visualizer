@@ -33,6 +33,18 @@ const I18n = (() => {
     return values ? text.replace(/\{(\w+)\}/g, (all, key) => (key in values ? values[key] : all)) : text;
   }
 
+  // A phrase with a count in it: tn('{n} day', '{n} days', n). Which form is
+  // used follows the language's own rule (Intl.PluralRules): French says
+  // "0 jour", and Japanese and Chinese have one form, so their lang files
+  // translate the plural ('{n} days') and can leave the singular out. {n} is
+  // filled in with the count; `values` fills in any others.
+  const rules = {};
+  function tn(one, other, n, values = {}) {
+    rules[lang] ||= new Intl.PluralRules(HTML_LANG[lang]);
+    const english = rules[lang].select(n) === 'one' ? one : other;
+    return t(english, { n, ...values });
+  }
+
   const squeeze = text => text.replace(/\s+/g, ' ').trim();
   const ATTRIBUTES = ['title', 'aria-label', 'placeholder'];
 
@@ -70,6 +82,7 @@ const I18n = (() => {
     return select;
   }
 
-  return { t, add, translatePage, picker, get lang() { return lang; } };
+  return { t, tn, add, translatePage, picker, get lang() { return lang; } };
 })();
 const t = I18n.t;
+const tn = I18n.tn;

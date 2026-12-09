@@ -5,6 +5,19 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.33.5 — 2026-12-09
+
+- French, Japanese and Chinese now cover the messages feets shows as you use
+  it, not just the page itself: Stats, the track list and popups, Strava's
+  status, Road Fill, Planning and Make a loop, GPS art, races, segments,
+  quests, cards, XP, goals and the admin's prompts (about 500 phrases).
+- Counts read naturally in each language ("1 day", "2 days"; French "0 jour"),
+  through a new tn() beside t() in i18n.js.
+- A test fails if the page's script shows a phrase that a language file
+  doesn't have.
+- Still in English: names made in the game modules (card, quest, trophy and
+  GPS art shape names), and the race page.
+
 ## 1.33.4 — 2026-12-09
 
 - Tests for Strava import, run against a stand-in for Strava: connecting,

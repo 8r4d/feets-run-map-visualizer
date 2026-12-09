@@ -51,8 +51,9 @@ async function updateQuests() {
     if (used.length) {
       shields.held -= used.length;
       shields.used = [...shields.used, ...used];
-      toast(`🛡️ ${used.length === 1 ? 'A streak shield' : `${used.length} streak shields`} kept your streak going`,
-        `No new streets the week${used.length === 1 ? '' : 's'} of ${used.join(', ')}. ${shields.held} left.`);
+      toast('🛡️ ' + tn('A streak shield kept your streak going', '{n} streak shields kept your streak going', used.length),
+        tn('No new streets the week of {weeks}.', 'No new streets the weeks of {weeks}.', used.length, { weeks: used.join(', ') })
+          + ' ' + t('{n} left.', { n: shields.held }));
     }
     const kept = old ? old.limits || null : null;
     questState = { ...Quests.make(areas, coverageFor, firsts, near(), new Date(), kept), done: [], completed: old ? old.completed : 0,
@@ -109,7 +110,7 @@ async function updateQuests() {
     questState.completed += finished.length;
     await Store.saveQuests(questState).catch(() => {});
     dirty = false;
-    for (const q of finished) toast(`Quest done: ${Quests.title(q)}`, `${questState.completed} quests done in all.`);
+    for (const q of finished) toast(t('Quest done: {title}', { title: Quests.title(q) }), tn('{n} quest done in all.', '{n} quests done in all.', questState.completed));
     // Each turns over a card.
     const owned = new Set(cards.map(c => c.code));
     const turned = [];
@@ -127,9 +128,9 @@ async function updateQuests() {
     shields.earned.push(week);
     if (shields.held < Quests.SHIELD_MAX) {
       shields.held++;
-      toast('🛡️ Streak shield earned', "Every quest done this week. If a week goes by without new streets, it keeps your streak going.");
+      toast('🛡️ ' + t('Streak shield earned'), t('Every quest done this week. If a week goes by without new streets, it keeps your streak going.'));
     } else {
-      toast('🛡️ Every quest done', `You already hold ${Quests.SHIELD_MAX} streak shields, the most you can.`);
+      toast('🛡️ ' + t('Every quest done'), t('You already hold {n} streak shields, the most you can.', { n: Quests.SHIELD_MAX }));
     }
     dirty = true;
   }
@@ -140,7 +141,7 @@ async function updateQuests() {
     questState.bossDone = true;
     dirty = true;
     const title = Quests.bossTitle(questState.boss);
-    toast(`👑 Boss beaten: ${title}`, `Its legend card is yours, and ${Xp.POINTS.boss} XP.`);
+    toast('👑 ' + t('Boss beaten: {title}', { title }), t('Its legend card is yours, and {xp} XP.', { xp: Xp.POINTS.boss }));
     await saveCards([Cards.legendCard(questState.boss, title)]).catch(err => console.error('Cards:', err));
     bossXp = Xp.bossEvents(questState.boss, title);
   }
@@ -158,7 +159,7 @@ async function updateQuests() {
     const theme = Cards.expeditionTheme(exp.theme);
     const title = `${theme.name}: ${Quests.expeditionTask(exp)}`;
     const card = Cards.expeditionCard(exp, new Set(cards.map(c => c.code)), title);
-    toast(`${theme.icon} Expedition done: ${title}`, `A ${theme.name} card and ${Xp.POINTS.quest} XP. The next one is under the boss.`);
+    toast(`${theme.icon} ` + t('Expedition done: {title}', { title }), t('A {theme} card and {xp} XP. The next one is under the boss.', { theme: theme.name, xp: Xp.POINTS.quest }));
     if (card) await saveCards([card]).catch(err => console.error('Cards:', err));
     expeditionXp = Xp.expeditionEvents(exp, title);
     questState.expeditions = (questState.expeditions || 0) + 1;
@@ -187,7 +188,8 @@ async function updateQuests() {
     dirty = true;
     const title = Quests.yearlyTitle(questState.yearly);
     const card = Cards.pack(questState.yearly, new Set(cards.map(c => c.code)), title);
-    toast(`🗺️ Yearly quest done: ${title}`, `${card ? 'A card and ' : ''}${Xp.POINTS.boss} XP. The next one comes in January.`);
+    toast('🗺️ ' + t('Yearly quest done: {title}', { title }), (card ? t('A card and {xp} XP.', { xp: Xp.POINTS.boss }) : t('{xp} XP.', { xp: Xp.POINTS.boss }))
+      + ' ' + t('The next one comes in January.'));
     if (card) await saveCards([card]).catch(err => console.error('Cards:', err));
     yearlyXp = Xp.yearlyEvents(questState.yearly, title);
   }
@@ -218,7 +220,7 @@ async function awardStreakTrophies(firsts) {
   trophies = await Store.addAchievements(fresh);
   if (known.size) xpPending.push(...Xp.trophyEvents(fresh));
   renderTrophies();
-  if (fresh.length > 3) toast(`🏆 ${fresh.length} streak trophies`, 'See them under Trophies.');
+  if (fresh.length > 3) toast('🏆 ' + t('{n} streak trophies', { n: fresh.length }), t('See them under Trophies.'));
   else fresh.forEach(a => toast(`🏆 ${a.title}`, a.detail));
 }
 
@@ -272,11 +274,11 @@ function awardXp(extra = []) {
     renderXp();
     const added = events.filter(e => xpState.added.includes(e.ref));
     const sum = list => list.reduce((total, e) => total + e.points, 0);
-    const more = list => (list.length > 1 ? ` and ${list.length - 1} more` : '');
+    const more = list => (list.length > 1 ? ' ' + t('and {n} more', { n: list.length - 1 }) : '');
     const gains = added.filter(e => e.points > 0), losses = added.filter(e => e.points < 0);
     const now = Xp.level(xpState.total).level;
     if (gains.length) {
-      if (now > before) toast(`⬆️ Level ${now}`, `+${sum(gains)} XP: ${gains[0].detail}${more(gains)}`);
+      if (now > before) toast('⬆️ ' + t('Level {n}', { n: now }), `+${sum(gains)} XP: ${gains[0].detail}${more(gains)}`);
       else toast(`+${sum(gains)} XP`, `${gains[0].detail}${more(gains)}`);
     }
     if (losses.length) toast(`−${-sum(losses)} XP`, `${losses[losses.length - 1].detail}${more(losses)}`);
@@ -294,7 +296,7 @@ function renderXp() {
   document.getElementById('xp-level').textContent = level;
   xpBox.querySelector('.xp-bar span').style.width = `${(into / need * 100).toFixed(1)}%`;
   document.getElementById('xp-progress').textContent =
-    `${into} of ${need} XP to level ${level + 1} · ${xpState.total.toLocaleString()} XP in all`;
+    t('{n} of {need} XP to level {level}', { n: into, need, level: level + 1 }) + ' · ' + t('{n} XP in all', { n: xpState.total.toLocaleString() });
   document.getElementById('xp-recent').replaceChildren(...xpState.recent.map(e => {
     const li = document.createElement('li');
     li.innerHTML = '<span></span><strong></strong>';
@@ -305,9 +307,8 @@ function renderXp() {
   }));
   const since = new Date(xpState.since).toLocaleDateString(undefined, { dateStyle: 'medium' });
   document.getElementById('xp-note').textContent = xpState.recent.length
-    ? `Counting since ${since}. A missed quest, or a week without an activity, costs a little, but never a level.`
-    : `XP counts from ${since}: activities you record from then on, the new streets and bests in them, `
-      + 'quests and trophies. Older activities you add don\'t earn any.';
+    ? t('Counting since {date}. A missed quest, or a week without an activity, costs a little, but never a level.', { date: since })
+    : t("XP counts from {date}: activities you record from then on, the new streets and bests in them, quests and trophies. Older activities you add don't earn any.", { date: since });
 }
 
 function renderQuests(streak, progress, bossProgress) {
@@ -315,47 +316,50 @@ function renderQuests(streak, progress, bossProgress) {
   renderBoss(bossProgress);
   // The streak, as a card like the quests: this week's new street towards keeping it going.
   const s = document.getElementById('streak');
-  const weeks = n => `${n} week${n === 1 ? '' : 's'}`;
+  const weeks = n => tn('{n} week', '{n} weeks', n);
   const held = questState.shields.held;
   const min = Quests.STREAK_MIN;
   s.classList.toggle('done', streak.counted);
-  s.querySelector('strong').textContent = streak.current ? `Streak: ${weeks(streak.current)}` : 'Start a streak';
+  s.querySelector('strong').textContent = streak.current ? t('Streak: {weeks}', { weeks: weeks(streak.current) }) : t('Start a streak');
   s.querySelector('.qc-task').textContent = streak.counted
-    ? `This week counts: ${Quests.kmText(streak.thisWeek)} of new street`
-    : `Cover ${Quests.kmText(min)} of new street this week` + (streak.current ? ' to keep it going' : '');
+    ? t('This week counts: {distance} of new street', { distance: Quests.kmText(streak.thisWeek) })
+    : streak.current ? t('Cover {distance} of new street this week to keep it going', { distance: Quests.kmText(min) })
+      : t('Cover {distance} of new street this week', { distance: Quests.kmText(min) });
   s.querySelector('.bar span').style.width = `${Math.min(100, streak.thisWeek / min * 100).toFixed(1)}%`;
   s.querySelector('small').textContent = [
-    streak.best ? `Best ${weeks(streak.best)}` : 'New streets every week makes a streak',
-    held ? `🛡️×${held} ${held === 1 ? 'shield' : 'shields'}${streak.current && !streak.counted ? ' if this week misses' : ''}` : 'Finish every quest for a 🛡️ shield',
+    streak.best ? t('Best {weeks}', { weeks: weeks(streak.best) }) : t('New streets every week makes a streak'),
+    held ? `🛡️×${held} ` + (streak.current && !streak.counted ? tn('shield if this week misses', 'shields if this week misses', held) : tn('shield', 'shields', held))
+      : t('Finish every quest for a 🛡️ shield'),
   ].join(' · ');
-  s.title = `Streak shields: ${held} of ${Quests.SHIELD_MAX}. Finish every quest in a week to earn one; `
-    + 'a week without new streets uses one up and your streak carries on.';
+  s.title = t('Streak shields: {n} of {max}. Finish every quest in a week to earn one; a week without new streets uses one up and your streak carries on.', { n: held, max: Quests.SHIELD_MAX });
   const done = progress.filter(p => p.done).length;
-  document.getElementById('quests-summary').textContent = `${done} of ${progress.length} this week` + (streak.current ? ` · 🔥 ${streak.current}` : '')
+  document.getElementById('quests-summary').textContent = t('{n} of {total} this week', { n: done, total: progress.length }) + (streak.current ? ` · 🔥 ${streak.current}` : '')
     + (held ? ` · 🛡️${held}` : '');
   // Each a card like the boss and the expedition: what it is, how far along, and what it's worth.
   const packSet = Cards.questSet(new Set(cards.map(c => c.code)));
-  const reward = ` · 🃏 ${packSet ? `a ${packSet.name} card` : 'a card'} + ${Xp.POINTS.quest} XP`;
+  const reward = ' · 🃏 ' + (packSet ? t('a {name} card', { name: packSet.name }) : t('a card')) + ` + ${Xp.POINTS.quest} XP`;
   const QUEST_ICONS = { area: '🏘️', street: '🛣️', any: '🧭' };
   document.getElementById('quest-list').replaceChildren(...questState.quests.map((q, i) => {
     const p = progress[i];
     const li = document.createElement('li');
     li.className = 'quest-card' + (p.done ? ' done' : '');
     li.innerHTML = '<span class="qc-icon"></span><div class="qc-body">'
-      + '<div class="quest-title"><strong></strong><button class="link-button" type="button">Plan it</button></div>'
+      + '<div class="quest-title"><strong></strong><button class="link-button" type="button"></button></div>'
       + '<div class="bar"><span></span></div><small></small></div>';
     li.querySelector('.qc-icon').textContent = QUEST_ICONS[q.kind] || '🧭';
     li.querySelector('strong').textContent = (p.done ? '✓ ' : '') + Quests.title(q);
     li.querySelector('.bar span').style.width = `${Math.min(100, p.have / Math.max(1, p.of) * 100).toFixed(1)}%`;
-    li.querySelector('small').textContent = p.done ? 'Done this week'
-      : (q.kind === 'street' ? `${Quests.kmText(p.of - p.have)} to go` : `${Quests.kmText(p.have)} of ${Quests.kmText(p.of)}`) + reward;
+    li.querySelector('small').textContent = p.done ? t('Done this week')
+      : (q.kind === 'street' ? t('{distance} to go', { distance: Quests.kmText(p.of - p.have) })
+        : t('{have} of {target}', { have: Quests.kmText(p.have), target: Quests.kmText(p.of) })) + reward;
     const plan = li.querySelector('button');
+    plan.textContent = t('Plan it');
     plan.hidden = p.done;
     plan.onclick = () => planQuest(q);
     return li;
   }));
-  document.getElementById('quests-note').textContent = `New quests every Monday, and finish them all for a streak shield. ${questState.completed} done in all.`
-    + (areas.length ? '' : ' Add a street area in Road Fill for more kinds of quest.');
+  document.getElementById('quests-note').textContent = t('New quests every Monday, and finish them all for a streak shield. {n} done in all.', { n: questState.completed })
+    + (areas.length ? '' : ' ' + t('Add a street area in Road Fill for more kinds of quest.'));
   renderQuestLimits();
 }
 
@@ -373,9 +377,9 @@ function renderQuestLimits() {
   const ranges = (Units.miles ? [0.5, 1, 2, 3, 5, 8] : [1, 2, 3, 5, 8, 12]).map(n => Math.round(Units.fromUnit(n)));
   if (l.mode === 'range' && l.range && !ranges.includes(l.range)) ranges.push(l.range);
   ranges.sort((a, b) => a - b);
-  questRange.replaceChildren(new Option('anywhere', 'any'),
-    ...ranges.map(m => new Option(`${Quests.kmText(m)} of home`, `range:${m}`)),
-    ...(areas.length ? [new Option('neighbourhoods I tick', 'hoods')] : []));
+  questRange.replaceChildren(new Option(t('anywhere'), 'any'),
+    ...ranges.map(m => new Option(t('{distance} of home', { distance: Quests.kmText(m) }), `range:${m}`)),
+    ...(areas.length ? [new Option(t('neighbourhoods I tick'), 'hoods')] : []));
   questRange.value = l.mode === 'range' ? `range:${l.range}` : l.mode === 'hoods' && areas.length ? 'hoods' : 'any';
   // Each area's neighbourhoods, or the area itself when it has none.
   const choices = menuAreas.flatMap(([a]) => (a.data.hoods.length
@@ -384,22 +388,22 @@ function renderQuestLimits() {
   const ticked = l.mode === 'hoods' ? l.hoods || [] : [];
   questHoods.hidden = l.mode !== 'hoods';
   questHoods.querySelector('summary').textContent = ticked.length
-    ? `${ticked.length} neighbourhood${ticked.length === 1 ? '' : 's'} ticked` : 'Tick the neighbourhoods to quest in';
+    ? tn('{n} neighbourhood ticked', '{n} neighbourhoods ticked', ticked.length) : t('Tick the neighbourhoods to quest in');
   fillTicks(questHoods.querySelector('.tick-list'), choices, ticked);
   questYearly.checked = Boolean(l.yearly);
   questYearly.disabled = !on;
-  document.getElementById('quest-limits-summary').textContent = !on ? 'anywhere'
-    : l.mode === 'range' ? `within ${Quests.kmText(l.range)} of home`
-    : `${ticked.length} neighbourhood${ticked.length === 1 ? '' : 's'}`;
+  document.getElementById('quest-limits-summary').textContent = !on ? t('anywhere')
+    : l.mode === 'range' ? t('within {distance} of home', { distance: Quests.kmText(l.range) })
+    : tn('{n} neighbourhood', '{n} neighbourhoods', ticked.length);
   // How full close to home is getting, and what's left to quest in.
   const notes = [];
-  if (!on) notes.push('Neighbourhood and street quests can be anywhere you have a street area.');
+  if (!on) notes.push(t('Neighbourhood and street quests can be anywhere you have a street area.'));
   else {
-    if (questLocalShare !== null) notes.push(`Inside them is ${Math.round(questLocalShare * 100)}% covered.`);
+    if (questLocalShare !== null) notes.push(t('Inside them is {percent}% covered.', { percent: Math.round(questLocalShare * 100) }));
     const local = questState.quests.some(q => q.kind === 'area' || q.kind === 'street');
-    if (!local) notes.push("This week there's no neighbourhood or street left inside them to quest in: widen them, or tick the yearly quest.");
-    else if (!l.yearly && questLocalShare >= 0.75) notes.push("It's filling up: a yearly quest further afield fills in the gaps beyond.");
-    if (l.mode === 'range' && !home) notes.push('With no home set (under Account), home is where the map was when you picked this.');
+    if (!local) notes.push(t("This week there's no neighbourhood or street left inside them to quest in: widen them, or tick the yearly quest."));
+    else if (!l.yearly && questLocalShare >= 0.75) notes.push(t("It's filling up: a yearly quest further afield fills in the gaps beyond."));
+    if (l.mode === 'range' && !home) notes.push(t('With no home set (under Account), home is where the map was when you picked this.'));
   }
   document.getElementById('quest-limits-note').textContent = notes.join(' ');
 }
@@ -437,11 +441,12 @@ function renderYearly(p) {
   const done = questState.yearlyDone;
   const daysLeft = Math.max(0, Math.ceil((new Date(y.year + 1, 0, 1) - Date.now()) / 86400000));
   box.classList.toggle('done', done);
-  box.querySelector('strong').textContent = `${done ? '✓ ' : ''}Further afield: ${y.where}`;
+  box.querySelector('strong').textContent = (done ? '✓ ' : '') + t('Further afield: {where}', { where: y.where });
   box.querySelector('.qc-task').textContent = Quests.yearlyTitle(y);
   box.querySelector('.bar span').style.width = `${Math.min(100, p.have / Math.max(1, p.of) * 100).toFixed(1)}%`;
-  box.querySelector('small').textContent = done ? 'Done! A new one in January.'
-    : `${Quests.kmText(p.have)} of ${Quests.kmText(p.of)} · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left · 🃏 a card + ${Xp.POINTS.boss} XP`;
+  box.querySelector('small').textContent = done ? t('Done! A new one in January.')
+    : t('{have} of {target}', { have: Quests.kmText(p.have), target: Quests.kmText(p.of) }) + ' · ' + tn('{n} day left', '{n} days left', daysLeft)
+      + ' · 🃏 ' + t('a card') + ` + ${Xp.POINTS.boss} XP`;
   const plan = box.querySelector('button');
   plan.hidden = done;
   plan.onclick = () => planQuest(y);
@@ -461,8 +466,8 @@ function renderExpedition(p) {
     if (wait < 86400000 + 60000) expeditionTimer = setTimeout(scheduleQuests, wait + 1000);
     const hours = Math.max(1, Math.round(wait / 3600000));
     box.querySelector('.qc-icon').textContent = '🧳';
-    box.querySelector('strong').textContent = 'Next expedition';
-    box.querySelector('.qc-task').textContent = `Arrives in about ${hours} hour${hours === 1 ? '' : 's'}.`;
+    box.querySelector('strong').textContent = t('Next expedition');
+    box.querySelector('.qc-task').textContent = tn('Arrives in about {n} hour.', 'Arrives in about {n} hours.', hours);
     box.querySelector('.bar').hidden = true;
     box.querySelector('small').textContent = '';
     box.querySelector('button').hidden = true;
@@ -473,15 +478,16 @@ function renderExpedition(p) {
   const amount = n => (p.km ? Quests.kmText(n) : exp.theme === 'peaks' ? `${Math.round(n)} m` : String(Math.round(n)));
   box.style.setProperty('--accent', theme.color);
   box.querySelector('.qc-icon').textContent = theme.icon;
-  box.querySelector('strong').textContent = `${theme.name} expedition`;
+  box.querySelector('strong').textContent = t('{theme} expedition', { theme: theme.name });
   box.querySelector('.qc-task').textContent = Quests.expeditionTask(exp);
   box.querySelector('.bar').hidden = false;
   box.querySelector('.bar span').style.width = `${Math.min(100, p.have / Math.max(1, p.of) * 100).toFixed(1)}%`;
-  box.querySelector('small').textContent = `${amount(p.have)} of ${amount(p.of)} · no deadline · 🃏 a ${theme.name} card + ${Xp.POINTS.quest} XP`;
+  box.querySelector('small').textContent = t('{have} of {target}', { have: amount(p.have), target: amount(p.of) }) + ' · ' + t('no deadline')
+    + ' · 🃏 ' + t('a {name} card', { name: theme.name }) + ` + ${Xp.POINTS.quest} XP`;
   const giveUp = box.querySelector('button');
   giveUp.hidden = false;
   giveUp.onclick = async () => {
-    if (!confirm(`Give up the ${theme.name} expedition? Nothing is lost, and a new one arrives in a day.`)) return;
+    if (!confirm(t('Give up the {theme} expedition? Nothing is lost, and a new one arrives in a day.', { theme: theme.name }))) return;
     questState.expeditionLast = exp.theme;
     questState.expedition = null;
     questState.expeditionAt = Date.now() + 86400000;
@@ -505,16 +511,17 @@ function renderBoss(p) {
   box.querySelector('.qc-task').textContent = Quests.bossTitle(boss).replace(/^.*?: /, '');
   box.querySelector('.bar span').style.width = `${Math.min(100, p.have / Math.max(1, p.of) * 100).toFixed(1)}%`;
   box.querySelector('small').textContent = questState.bossDone
-    ? `Beaten! Its legend card is in Cards. A new boss on the 1st.`
-    : (boss.kind === 'long' ? `Longest this month: ${p.have ? Quests.kmText(p.have) : 'none yet'}` : `${Quests.kmText(p.have)} of ${Quests.kmText(p.of)}`)
-      + ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left · 🃏 legend card + ${Xp.POINTS.boss} XP`;
+    ? t('Beaten! Its legend card is in Cards. A new boss on the 1st.')
+    : (boss.kind === 'long' ? t('Longest this month: {distance}', { distance: p.have ? Quests.kmText(p.have) : t('none yet') })
+      : t('{have} of {target}', { have: Quests.kmText(p.have), target: Quests.kmText(p.of) }))
+      + ' · ' + tn('{n} day left', '{n} days left', daysLeft) + ' · 🃏 ' + t('legend card') + ` + ${Xp.POINTS.boss} XP`;
   const plan = box.querySelector('button');
   plan.hidden = questState.bossDone;
   plan.onclick = () => {
     if (boss.kind === 'long') {
       setMode('plan');
       exploreKm.value = Math.round(Units.toUnit(boss.target) * 2) / 2;
-      planStatus.textContent = `Make a loop is set to ${exploreKm.value} ${Units.unit}. Make a loop to plan one long enough to beat ${legend.name}.`;
+      planStatus.textContent = t('Make a loop is set to {length}. Make a loop to plan one long enough to beat {name}.', { length: `${exploreKm.value} ${Units.unit}`, name: legend.name });
     } else {
       planQuest(boss);
     }
@@ -530,7 +537,7 @@ function planQuest(q) {
   if (q.kind === 'area') {
     setWithin(q.hood >= 0 ? `h:${q.areaId}:${q.hood}` : `a:${q.areaId}`);
     if (q.place) map.setView(q.place, 15);
-    planStatus.textContent = `Make a loop is set to stay in ${withinName(withinValue)}. Pick a length and Make a loop.`;
+    planStatus.textContent = t('Make a loop is set to stay in {name}. Pick a length and Make a loop.', { name: withinName(withinValue) });
   } else if (q.kind === 'street') {
     const area = areas.find(a => a.id === q.areaId);
     const lines = area ? area.data.streets.filter(s => s.name === q.name && s.cat === q.cat && s.hood === q.hood).flatMap(s => s.runs) : [];
@@ -540,8 +547,8 @@ function planQuest(q) {
       setTimeout(() => { if (questHighlight) { questHighlight.remove(); questHighlight = null; } }, 8000);
       map.fitBounds(questHighlight.getBounds(), { padding: [60, 60], maxZoom: 17 });
     }
-    planStatus.textContent = `${q.name} is in orange. Click the map to plan a route along it, or tick Finish streets I've started and Make a loop from nearby.`;
+    planStatus.textContent = t("{name} is in orange. Click the map to plan a route along it, or tick Finish streets I've started and Make a loop from nearby.", { name: q.name });
   } else {
-    planStatus.textContent = "Make a loop is set to go through streets you haven't covered. Pick a length and Make a loop.";
+    planStatus.textContent = t("Make a loop is set to go through streets you haven't covered. Pick a length and Make a loop.");
   }
 }

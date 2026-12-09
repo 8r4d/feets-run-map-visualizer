@@ -10,8 +10,13 @@
 // coloured by how much of each the tracks on the map have covered.
 // osm.js fetches areas, coverage.js does the matching.
 const STREET_COLORS = { done: '#2e9e44', started: '#f0a020', todo: '#d64545', unrunnable: '#8a8a8a' };
-const CAT_LABELS = { road: 'Roads', path: 'Paths', trail: 'Trails' };
-const CAT_NAMES = { road: 'road', path: 'path', trail: 'trail' };
+const CAT_LABELS = { road: t('Roads'), path: t('Paths'), trail: t('Trails') };
+const CAT_NAMES = { road: t('road'), path: t('path'), trail: t('trail') };
+// What a street with no name is called.
+const UNNAMED = { road: t('Unnamed road'), path: t('Unnamed path'), trail: t('Unnamed trail') };
+// The box for naming one, or renaming it.
+const NAME_THIS = { road: t('Name this road'), path: t('Name this path'), trail: t('Name this trail') };
+const RENAME_THIS = { road: t('Rename this road'), path: t('Rename this path'), trail: t('Rename this trail') };
 const TODO_LIMIT = 30;
 const streetRenderer = L.canvas({ padding: 0.5, tolerance: 5 });
 const areaSelect = document.getElementById('area-select');
@@ -37,7 +42,7 @@ const streetColor = f => (Coverage.isDone(f) ? STREET_COLORS.done : f > 0.05 ? S
 const escapeHtml = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function groupLabel(g) {
-  return g.name || `Unnamed ${CAT_NAMES[g.cat]}`;
+  return g.name || UNNAMED[g.cat];
 }
 
 function hoodName(index) {
@@ -73,7 +78,7 @@ async function loadAreas() {
     areas.forEach(applyWayNames);
   } catch (err) {
     areas = [];
-    areaStatus.textContent = 'Could not load areas: ' + err.message;
+    areaStatus.textContent = t('Could not load areas: {message}', { message: err.message });
   }
   await syncUnrunnable();
   let saved = '';
@@ -107,7 +112,7 @@ async function nameWay(w, name) {
   try {
     wayNames = await Store.saveWayNames(ways, name);
   } catch (err) {
-    alert(`Couldn't save the name: ${err.message}`);
+    alert(t("Couldn't save the name: {message}", { message: err.message }));
     return;
   }
   areas.forEach(applyWayNames);
@@ -116,7 +121,7 @@ async function nameWay(w, name) {
     for (const q of questState.quests) {
       if (q.kind !== 'street' || q.name !== old || q.cat !== s.cat) continue;
       q.name = name || old;
-      q.title = `Finish ${q.name}`;
+      q.title = t('Finish {name}', { name: q.name });
     }
     Store.saveQuests(questState).catch(() => {});
   }
@@ -217,7 +222,7 @@ function fillAreaSelect() {
   const label = (a, depth) => `${'\u2013 '.repeat(depth)}${a.name}`;
   menuAreas = nested.map(([a, depth]) => [a, label(a, depth)]);
   // Streets: one area, or several to colour in together.
-  areaSelect.replaceChildren(new Option(areas.length ? 'Choose an area…' : 'No areas yet: add one', ''),
+  areaSelect.replaceChildren(new Option(areas.length ? t('Choose an area…') : t('No areas yet: add one'), ''),
     ...menuAreas.map(([a, text]) => new Option(text, String(a.id))),
     ...(areas.length > 1 ? [new Option(t('several areas…'), 'm')] : []));
   // Plan's "Stay within": each area, with its neighbourhoods to tick below
@@ -339,7 +344,7 @@ function drawStreets() {
           dashArray: s.cat === 'trail' ? '4 5' : null,
         };
       // Escaped: Leaflet shows a tooltip string as HTML, and names can be typed in (see nameWay).
-      const tip = `${escapeHtml(s.name || `Unnamed ${CAT_NAMES[s.cat]}`)} · ${unrunnable ? 'off-limits' : Math.round(f * 100) + '%'}`;
+      const tip = `${escapeHtml(s.name || UNNAMED[s.cat])} · ${unrunnable ? t('off-limits') : Math.round(f * 100) + '%'}`;
       for (const run of s.runs) {
         if (severalAreas) {
           const key = `${s.id}:${run[0]}:${run[run.length - 1]}`;
@@ -359,8 +364,8 @@ function drawStreets() {
   streetLayer.addTo(map);
 }
 
-function progressRow(label, t) {
-  const share = t.len ? t.covered / t.len : 0;
+function progressRow(label, totals) {
+  const share = totals.len ? totals.covered / totals.len : 0;
   const row = document.createElement('div');
   row.className = 'progress';
   row.innerHTML = '<span class="progress-label"></span><span class="bar"><span></span></span><strong></strong><small></small>';
@@ -368,16 +373,18 @@ function progressRow(label, t) {
   row.querySelector('.bar span').style.width = (share * 100).toFixed(1) + '%';
   row.querySelector('strong').textContent = Math.round(share * 100) + '%';
   row.querySelector('small').textContent =
-    `${km(t.covered)} of ${km(t.len)} · ${t.done} of ${t.streets} ${t.streets === 1 ? 'street' : 'streets'} done`;
+    t('{covered} of {length}', { covered: km(totals.covered), length: km(totals.len) }) + ' · '
+    + tn('{done} of {n} street done', '{done} of {n} streets done', totals.streets, { done: totals.done });
   return row;
 }
 
 function coverageLegend() {
   const legend = document.createElement('div');
   legend.className = 'legend';
-  legend.innerHTML = `<span style="--c:${STREET_COLORS.done}">done</span><span style="--c:${STREET_COLORS.started}">started</span>`
-    + `<span style="--c:${STREET_COLORS.todo}">not yet</span><span class="dashed">trail</span>`
-    + `<span class="dotted">off-limits</span>`;
+  legend.innerHTML = `<span style="--c:${STREET_COLORS.done}"></span><span style="--c:${STREET_COLORS.started}"></span>`
+    + `<span style="--c:${STREET_COLORS.todo}"></span><span class="dashed"></span><span class="dotted"></span>`;
+  const words = [t('done'), t('started'), t('not yet'), t('trail'), t('off-limits')];
+  legend.querySelectorAll('span').forEach((span, i) => { span.textContent = words[i]; });
   return legend;
 }
 
@@ -427,9 +434,9 @@ function renderCoverage() {
   const legend = coverageLegend();
   const note = document.createElement('small');
   note.className = 'coverage-note';
-  note.textContent = `Counting the ${tracks} ${tracks === 1 ? 'track' : 'tracks'} on the map. ` +
-    'Use the filters below to count only some, e.g. one activity type.' +
-    (readOnly() ? '' : ' Click a street to mark it off-limits.');
+  note.textContent = tn('Counting the {n} track on the map.', 'Counting the {n} tracks on the map.', tracks)
+    + ' ' + t('Use the filters below to count only some, e.g. one activity type.')
+    + (readOnly() ? '' : ' ' + t('Click a street to mark it off-limits.'));
   box.replaceChildren(...(picked ? [pickNote] : []),
     ...cats.filter(c => total[c].len > 0).map(c => progressRow(CAT_LABELS[c], total[c])), legend, note);
 
@@ -471,7 +478,7 @@ function renderUnrunnable() {
   streets.forEach((s, w) => {
     if (!activeArea.prep.excluded[w]) return;
     const key = s.name ? `${s.cat}|${s.name}` : `#${s.id}`;
-    if (!marked.has(key)) marked.set(key, { label: s.name || `Unnamed ${CAT_NAMES[s.cat]}`, cat: s.cat, ways: [], len: 0 });
+    if (!marked.has(key)) marked.set(key, { label: s.name || UNNAMED[s.cat], cat: s.cat, ways: [], len: 0 });
     marked.get(key).ways.push(w);
     marked.get(key).len += s.len;
   });
@@ -509,21 +516,21 @@ function streetPopup(w, latlng) {
   const box = document.createElement('div');
   box.className = 'street-popup';
   const title = document.createElement('strong');
-  title.textContent = s.name || `Unnamed ${CAT_NAMES[s.cat]}`;
+  title.textContent = s.name || UNNAMED[s.cat];
   const info = document.createElement('div');
   info.textContent = unrunnable
-    ? 'Marked off-limits'
-    : `${CAT_NAMES[s.cat]} · ${Math.round(coverage.result.fraction[w] * 100)}% covered`;
+    ? t('Marked off-limits')
+    : `${CAT_NAMES[s.cat]} · ` + t('{percent}% covered', { percent: Math.round(coverage.result.fraction[w] * 100) });
   box.append(title, info);
   // A named street's notes are about all of it (as off-limits is); an unnamed path's about just that piece.
   const notesAbout = notesButton({ target: s.name ? `street:${s.cat}|${s.name}` : `way:${s.id}`,
-    label: s.name || `Unnamed ${CAT_NAMES[s.cat]}`, lat: latlng.lat, lon: latlng.lng });
+    label: s.name || UNNAMED[s.cat], lat: latlng.lat, lon: latlng.lng });
   box.append(notesAbout);
   if (!readOnly()) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = unrunnable ? t('Count it again') : t('Mark off-limits');
-    if (s.name) button.title = `Applies to all of ${s.name} in this area`;
+    if (s.name) button.title = t('Applies to all of {name} in this area', { name: s.name });
     button.onclick = () => setUnrunnable(w, !unrunnable);
     box.append(button);
   }
@@ -532,12 +539,12 @@ function streetPopup(w, latlng) {
     const rename = document.createElement('button');
     rename.type = 'button';
     rename.textContent = s.name ? t('Rename') : t('Name it');
-    if (s.name) rename.title = `Renames every ${CAT_NAMES[s.cat]} you've called ${s.name}`;
+    if (s.name) rename.title = t("Renames every {kind} you've called {name}", { kind: CAT_NAMES[s.cat], name: s.name });
     rename.onclick = async () => {
       map.closePopup();
       // Names you've given others of its kind, to pick for the next piece of the same path.
       const yours = [...new Set(areas.flatMap(a => a.data.streets.filter(o => !o.osmName && o.name && o.cat === s.cat).map(o => o.name)))];
-      const name = await askName(t(`${s.name ? 'Rename' : 'Name'} this ${CAT_NAMES[s.cat]}`), s.name, t('Save'),
+      const name = await askName((s.name ? RENAME_THIS : NAME_THIS)[s.cat], s.name, t('Save'),
         yours.sort((a, b) => a.localeCompare(b)));
       if (name && name !== s.name) nameWay(w, name);
     };
@@ -613,7 +620,7 @@ async function saveUnrunnable() {
     ].filter(Boolean)));
     scheduleTrophies();
   } catch (err) {
-    alert(`Couldn't save the off-limits streets: ${err.message}`);
+    alert(t("Couldn't save the off-limits streets: {message}", { message: err.message }));
     const showing = streetsChoice;
     await loadAreas();
     setActiveArea(showing);
@@ -638,8 +645,8 @@ function renderTodo() {
   const here = lastFix && map.getBounds().contains(lastFix) ? lastFix : null;
   const centre = here || map.getCenter();
   todo.querySelector('.hint').textContent = here
-    ? 'Nearest to you first'
-    : 'Nearest to the middle of the map first. Tap ⌖ on the map to sort from where you are.';
+    ? t('Nearest to you first')
+    : t('Nearest to the middle of the map first. Tap ⌖ on the map to sort from where you are.');
   const { data } = activeArea.area;
   const picked = pickedHoods();
   const unfinished = coverage.summary.groups.filter(g => !g.done && (!picked || picked.has(g.hood)));
@@ -660,7 +667,9 @@ function renderTodo() {
     const li = document.createElement('li');
     const share = g.len ? g.covered / g.len : 0;
     li.innerHTML = '<span class="swatch"></span><div class="name"><strong></strong><small></small></div>'
-      + '<button class="link-button skip" type="button" title="Mark off-limits">Skip</button>';
+      + '<button class="link-button skip" type="button"></button>';
+    li.querySelector('.skip').title = t('Mark off-limits');
+    li.querySelector('.skip').textContent = t('Skip');
     li.querySelector('.skip').onclick = e => {
       e.stopPropagation();
       li.remove();  // the list catches up after the recount
@@ -729,18 +738,18 @@ document.getElementById('area-ticks').addEventListener('change', e => {
 // fetch the chosen one's streets and save it.
 document.getElementById('area-add').onclick = async () => {
   if (map.getZoom() < 12) {
-    areaStatus.textContent = 'Zoom in to the area you want first, then click Add area.';
+    areaStatus.textContent = t('Zoom in to the area you want first, then click Add area.');
     return;
   }
   const b = map.getBounds();
-  areaStatus.textContent = 'Looking up areas here…';
+  areaStatus.textContent = t('Looking up areas here…');
   try {
     const all = await OSM.candidates(b.getSouth(), b.getWest(), b.getNorth(), b.getEast());
     // Ones you already have aren't offered: "Refresh from OpenStreetMap" fetches those again.
     const found = all.filter(c => !areas.some(a => a.osmId === c.osmId));
     if (!found.length) {
-      areaStatus.textContent = all.length ? 'You already have every area OpenStreetMap has here. Move the map to find more.'
-        : 'OpenStreetMap has no neighbourhood boundaries here.';
+      areaStatus.textContent = all.length ? t('You already have every area OpenStreetMap has here. Move the map to find more.')
+        : t('OpenStreetMap has no neighbourhood boundaries here.');
       return;
     }
     // Grouped by kind, nearest first: the bigger kinds come first because
@@ -754,7 +763,7 @@ document.getElementById('area-add').onclick = async () => {
     const order = ['district', 'community', 'neighbourhood', 'sub-area'];
     document.getElementById('area-candidates').replaceChildren(...order.filter(k => groups.has(k)).map(kind => {
       const group = document.createElement('optgroup');
-      group.label = { district: 'Districts', community: 'Communities', neighbourhood: 'Neighbourhoods', 'sub-area': 'Sub-areas' }[kind];
+      group.label = { district: t('Districts'), community: t('Communities'), neighbourhood: t('Neighbourhoods'), 'sub-area': t('Sub-areas') }[kind];
       group.append(...groups.get(kind).map(c => new Option(c.name, String(c.osmId))));
       return group;
     }));
@@ -762,7 +771,7 @@ document.getElementById('area-add').onclick = async () => {
     const best = found.find(c => areaKind(c.level) === 'neighbourhood') || found[0];
     document.getElementById('area-candidates').value = String(best.osmId);
     document.getElementById('area-picker').hidden = false;
-    areaStatus.textContent = 'Pick one. Bigger areas include their neighbourhoods.';
+    areaStatus.textContent = t('Pick one. Bigger areas include their neighbourhoods.');
   } catch (err) {
     areaStatus.textContent = err.message;
   }
@@ -778,7 +787,7 @@ async function fetchAndSaveArea(osmId) {
   buttons.forEach(b => { b.disabled = true; });
   try {
     const built = await OSM.buildArea(osmId, message => { areaStatus.textContent = message; });
-    areaStatus.textContent = 'Saving…';
+    areaStatus.textContent = t('Saving…');
     const saved = await Store.saveArea({ osmId, name: built.name, data: built.data });
     applyWayNames(saved);
     areas = [...areas.filter(a => a.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name));
@@ -788,7 +797,7 @@ async function fetchAndSaveArea(osmId) {
     scheduleTrophies();
     document.getElementById('area-picker').hidden = true;
     map.fitBounds(L.latLngBounds(saved.data.boundary.flat()), { padding: [20, 20] });
-    areaStatus.textContent = `${saved.name}: ${saved.data.streets.length} streets, paths and trails.`;
+    areaStatus.textContent = t('{name}: {n} streets, paths and trails.', { name: saved.name, n: saved.data.streets.length });
   } catch (err) {
     areaStatus.textContent = err.message;
   } finally {
@@ -804,7 +813,7 @@ document.getElementById('area-refresh').onclick = () => {
 };
 
 document.getElementById('area-remove').onclick = async () => {
-  if (!activeArea || !confirm(`Remove ${activeArea.area.name}? Your tracks aren't affected.`)) return;
+  if (!activeArea || !confirm(t("Remove {name}? Your tracks aren't affected.", { name: activeArea.area.name }))) return;
   try {
     await Store.deleteArea(activeArea.area.id);
     areas = areas.filter(a => a.id !== activeArea.area.id);

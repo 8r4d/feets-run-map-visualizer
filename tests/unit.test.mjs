@@ -1,10 +1,12 @@
-// Browser scripts that don't need a page: units.js and convert.js (FIT).
-// TCX and GPX need the browser's DOMParser, so they're in browser.test.mjs.
+// Browser scripts that don't need a page: units.js and convert.js (FIT), the
+// translations, and more. TCX and GPX need the browser's DOMParser, so they're in browser.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { loadScripts, fixture } from './lib.mjs';
+import vm from 'node:vm';
+import path from 'node:path';
+import { loadScripts, fixture, ROOT } from './lib.mjs';
 
 const clock = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const unitsFor = (picked, language = 'en-GB') => {
@@ -403,4 +405,57 @@ test('primary sport: running is the default; walking and cycling count their own
   assert.equal(Sport.scaled(10000), 5000);
   Sport.use('swim');
   assert.equal(Sport.current.id, 'walk', 'an unknown sport changes nothing');
+});
+
+// --- Translations ---
+
+// Every phrase the page's script passes to t() or tn() as a string, read
+// from the source: [key, kind] with kind 't', 'one' or 'other'.
+function phrases() {
+  const lit = String.raw`('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")`;
+  const value = s => vm.runInNewContext(s);
+  const found = [];
+  for (const file of fs.readdirSync(path.join(ROOT, 'public')).filter(f => /^app(-\w+)?\.js$/.test(f))) {
+    const src = fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
+    for (const m of src.matchAll(new RegExp(String.raw`(?<![\w.$])t\(\s*${lit}\s*[,)]`, 'g'))) found.push([value(m[1]), 't', file]);
+    for (const m of src.matchAll(new RegExp(String.raw`(?<![\w.$])tn\(\s*${lit}\s*,\s*${lit}\s*,`, 'g'))) {
+      found.push([value(m[1]), 'one', file], [value(m[2]), 'other', file]);
+    }
+  }
+  return found;
+}
+
+const dictionary = lang => {
+  const dict = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'public', 'lang', `${lang}.js`), 'utf8'), { I18n: { add: (code, d) => Object.assign(dict, d) } });
+  return dict;
+};
+
+test('translations: every phrase the page script shows is in French, Japanese and Chinese', () => {
+  const all = phrases();
+  assert.ok(all.length > 400, `found the phrases (${all.length})`);
+  const placeholders = s => (s.match(/\{\w+\}/g) || []).sort().join();
+  for (const lang of ['fr', 'ja', 'zh']) {
+    const dict = dictionary(lang);
+    // Japanese and Chinese have one plural form: tn() always takes the plural phrase.
+    const needed = all.filter(([, kind]) => lang === 'fr' || kind !== 'one');
+    const missing = [...new Set(needed.filter(([key]) => !(key in dict)).map(([key, , file]) => `${file}: ${key}`))];
+    assert.deepEqual(missing, [], `missing in lang/${lang}.js`);
+    const changed = needed.filter(([key]) => placeholders(dict[key]) !== placeholders(key)).map(([key]) => key);
+    assert.deepEqual([...new Set(changed)], [], `lang/${lang}.js must keep each {placeholder}`);
+  }
+});
+
+test('translations: tn() picks the form by the language\'s own plural rule', () => {
+  const page = lang => loadScripts(['i18n.js', 'lang/fr.js', 'lang/ja.js'], {
+    document: { documentElement: {} }, navigator: { language: lang, languages: [lang] }, Intl,
+  }).I18n;
+  const en = page('en'), fr = page('fr'), ja = page('ja');
+  assert.equal(en.tn('{n} day left', '{n} days left', 1), '1 day left');
+  assert.equal(en.tn('{n} day left', '{n} days left', 0), '0 days left');
+  assert.equal(fr.tn('{n} day left', '{n} days left', 0), '0 jour restant', 'French counts 0 as singular');
+  assert.equal(fr.tn('{n} day left', '{n} days left', 2), '2 jours restants');
+  assert.equal(ja.tn('{n} day left', '{n} days left', 1), '残り 1 日', 'Japanese has one form');
+  assert.equal(fr.tn('Counting the {n} track on the map.', 'Counting the {n} tracks on the map.', 1), 'Calcul sur 1 trace affichée sur la carte.');
+  assert.equal(en.tn('{done} of {n} street done', '{done} of {n} streets done', 3, { done: 2 }), '2 of 3 streets done', 'other values too');
 });

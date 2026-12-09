@@ -585,6 +585,21 @@ test('notes: dated entries on an activity and a map note, all in the Notebook', 
   await page.eval(`Promise.all(notes.map(n => Store.deleteNote(n.id))).then(loadNotes)`);
 });
 
+test('in French: the summary, Stats and track popups are translated', { skip }, async () => {
+  await page.eval(`localStorage.setItem('feets-lang', 'fr'); localStorage.setItem('feets-mode', 'tracks')`);
+  await page.reload();
+  await page.waitFor(`document.querySelectorAll('#track-list li').length > 0`, { what: 'the tracks, in French' });
+  assert.match(await page.eval(`document.getElementById('summary').textContent`), /^\d+ traces · \d+ sur la carte · /);
+  const labels = await page.eval(`[...document.querySelectorAll('#stats-list dt')].map(dt => dt.textContent)`);
+  assert.ok(labels.includes('Activités') && labels.includes('Moyenne') && labels.includes('Plus longue'), labels.join(', '));
+  await page.eval(`[...document.querySelectorAll('#track-list li .name')][0].click()`);
+  const popup = await page.waitFor(`document.querySelector('.track-popup')?.textContent`, { what: 'a popup, in French' });
+  assert.match(popup, /Allure|Vitesse/);
+  await page.eval(`localStorage.setItem('feets-lang', 'en')`);
+  await page.reload();
+  await page.waitFor(`document.querySelectorAll('#track-list li').length > 0`, { what: 'the tracks, in English again' });
+});
+
 test('opens in each mode it was last left in', { skip }, async () => {
   // The page's script is split across app.js and app-*.js: opening in a mode
   // runs setMode while they load, so this catches it reaching a file not loaded yet.

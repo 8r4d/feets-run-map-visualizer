@@ -45,10 +45,10 @@ async function checkTrophies() {
   if (known.size) await awardXp(Xp.trophyEvents(fresh));
   // The first check finds everything already run; one note is enough for that.
   if (!known.size && fresh.length > 3) {
-    toast(`🏆 ${fresh.length} trophies from your past activities`, 'See them under Trophies.');
+    toast('🏆 ' + t('{n} trophies from your past activities', { n: fresh.length }), t('See them under Trophies.'));
   } else {
     fresh.slice(0, 3).forEach(a => toast(`🏆 ${a.title}`, a.detail));
-    if (fresh.length > 3) toast(`🏆 ${fresh.length - 3} more`, 'See them under Trophies.');
+    if (fresh.length > 3) toast('🏆 ' + t('{n} more', { n: fresh.length - 3 }), t('See them under Trophies.'));
   }
 }
 
@@ -151,25 +151,25 @@ async function runPlaces(tracks, { limit = PLACE_LOOKUPS, progress = () => {} } 
 // two. If OpenStreetMap is busy partway, what's found is kept and it can be
 // finished later; only a complete look back is marked done.
 async function lookBack(button) {
-  if (!confirm('Look through all your past activities for the countries and towns you ran in, and add them to Passport '
-    + "and Places? This can only be done once, and it may take a minute or two. Nothing else is added from the past.")) return;
+  if (!confirm(t('Look through all your past activities for the countries and towns you ran in, and add them to Passport and Places? This can only be done once, and it may take a minute or two. Nothing else is added from the past.'))) return;
   button.disabled = true;
   try {
     const tracks = [...loaded.values()].map(e => e.track).filter(Sport.counts);
-    const places = await runPlaces(tracks, { limit: Infinity, progress: (n, of) => { button.textContent = `Looking up place ${n} of ${of}…`; } });
+    const places = await runPlaces(tracks, { limit: Infinity, progress: (n, of) => { button.textContent = t('Looking up place {n} of {total}…', { n, total: of }); } });
     const owned = ownedCards();
     const fresh = Cards.travels(tracks, places).filter(c => !owned.has(c.code));
     await saveCards(fresh);
     if (!places.complete) {
-      alert(`OpenStreetMap stopped answering partway, so ${fresh.length ? `the ${fresh.length} found so far are added and ` : ''}`
-        + 'you can look back again later for the rest.');
+      alert(fresh.length
+        ? t('OpenStreetMap stopped answering partway, so the {n} found so far are added and you can look back again later for the rest.', { n: fresh.length })
+        : t('OpenStreetMap stopped answering partway, so you can look back again later for the rest.'));
       return;
     }
     ({ since: cardsSince, lookedBack: cardsLookedBack, cards } = await Store.cardsLookedBack());
-    toast(fresh.length ? `🛂 ${fresh.length} from past travels` : '🛂 No new places in your past activities',
-      fresh.length ? 'In Passport and Places.' : 'Everywhere you ran is already in Passport and Places.');
+    toast('🛂 ' + (fresh.length ? t('{n} from past travels', { n: fresh.length }) : t('No new places in your past activities')),
+      fresh.length ? t('In Passport and Places.') : t('Everywhere you ran is already in Passport and Places.'));
   } catch (err) {
-    alert(`Couldn't look back: ${err.message}`);
+    alert(t("Couldn't look back: {message}", { message: err.message }));
   } finally {
     renderCards();
   }
@@ -186,18 +186,18 @@ async function saveCards(fresh) {
     const set = sets.find(st => st.cards.some(k => k.code === c.code || `${k.code}:gold` === c.code));
     const card = set && set.cards.find(k => k.code === c.code || `${k.code}:gold` === c.code);
     if (!card) continue;
-    const tally = set.kind === 'open' ? `${set.cards.length - 1} so far`
-      : `${set.cards.filter(k => k.owned).length}/${set.cards.length}${set.yearly ? ` in ${new Date().getFullYear()}` : ''}`;
-    const again = card.years && card.years.length > 1 ? ` (${card.years.length} years now)` : '';
-    toast(`🃏 ${c.code.endsWith(':gold') ? 'Gold card' : 'New card'}: ${card.icon} ${card.name}${again}`, `${set.name} ${tally} · ${c.detail}`);
+    const tally = set.kind === 'open' ? t('{n} so far', { n: set.cards.length - 1 })
+      : `${set.cards.filter(k => k.owned).length}/${set.cards.length}` + (set.yearly ? ' ' + t('in {year}', { year: new Date().getFullYear() }) : '');
+    const again = card.years && card.years.length > 1 ? ' ' + t('({n} years now)', { n: card.years.length }) : '';
+    toast(`🃏 ${c.code.endsWith(':gold') ? t('Gold card') : t('New card')}: ${card.icon} ${card.name}${again}`, `${set.name} ${tally} · ${c.detail}`);
   }
-  if (fresh.length > 3) toast(`🃏 ${fresh.length - 3} more cards`, 'See them under Cards, in Questing.');
+  if (fresh.length > 3) toast('🃏 ' + t('{n} more cards', { n: fresh.length - 3 }), t('See them under Cards, in Questing.'));
   const done = Cards.setTrophies(sets).filter(a => !knownTrophies.has(a.code));
   if (!done.length) return;
   trophies = await Store.addAchievements(done);
   renderTrophies();
   await awardXp(Xp.trophyEvents(done));
-  for (const a of done.slice(0, 3)) toast(`🏆 ${a.title} complete`, a.detail);
+  for (const a of done.slice(0, 3)) toast('🏆 ' + t('{title} complete', { title: a.title }), a.detail);
 }
 
 // The sets in Cards: one row each, opening to show its cards. Cards not
@@ -213,14 +213,14 @@ function renderCards() {
   // other seasons from next month round; found sets as cards.js lists them.
   const rank = st => (st.boss ? 0 : st.month === month ? 1 : st.month === undefined ? 2 : 3 + (st.month - month + 12) % 12);
   const groups = [
-    ['From quests', st => st.kind === 'quest' && (st.month === undefined || st.month === month)],
-    ['Other seasons', st => st.kind === 'quest' && st.month !== undefined && st.month !== month],
-    [`Found by running in ${year}`, st => st.kind === 'found'],
-    ['Travels', st => st.kind === 'open'],
-    [`Neighbourhoods in ${year}`, st => st.kind === 'hood'],
+    ['quests', t('From quests'), st => st.kind === 'quest' && (st.month === undefined || st.month === month)],
+    ['seasons', t('Other seasons'), st => st.kind === 'quest' && st.month !== undefined && st.month !== month],
+    ['found', t('Found by running in {year}', { year }), st => st.kind === 'found'],
+    ['travels', t('Travels'), st => st.kind === 'open'],
+    ['hoods', t('Neighbourhoods in {year}', { year }), st => st.kind === 'hood'],
   ];
   const items = [];
-  for (const [title, belongs] of groups) {
+  for (const [group, title, belongs] of groups) {
     const list = sets.filter(belongs).sort((a, b) => rank(a) - rank(b));
     if (!list.length) continue;
     const h = document.createElement('h3');
@@ -240,11 +240,12 @@ function renderCards() {
         + '<span class="bar"><span></span></span></summary><div class="card-grid"></div>';
       box.querySelector('.set-icon').textContent = set.icon;
       box.querySelector('.set-name').textContent = set.name;
-      box.querySelector('small').textContent = set.kind === 'open' ? `${have} so far` : (complete ? '✓ ' : '') + `${have}/${set.cards.length}`
-        + (earlier ? ` · ${earlier} before` : '')
-        + (set.month !== undefined && set.month !== month && have < set.cards.length ? ` · ${new Date(2026, set.month, 1).toLocaleString(undefined, { month: 'short' })} only` : '')
-        + (set.boss ? ' · bosses' : set.expedition ? ' · expeditions' : '')
-        + (now && now.id === set.id ? ' · now' : '');
+      box.querySelector('small').textContent = set.kind === 'open' ? t('{n} so far', { n: have }) : (complete ? '✓ ' : '') + `${have}/${set.cards.length}`
+        + (earlier ? ' · ' + t('{n} before', { n: earlier }) : '')
+        + (set.month !== undefined && set.month !== month && have < set.cards.length
+          ? ' · ' + t('{month} only', { month: new Date(2026, set.month, 1).toLocaleString(undefined, { month: 'short' }) }) : '')
+        + (set.boss ? ' · ' + t('bosses') : set.expedition ? ' · ' + t('expeditions') : '')
+        + (now && now.id === set.id ? ' · ' + t('now') : '');
       box.querySelector('.bar span').style.width = set.kind === 'open' ? '100%' : `${(have / set.cards.length * 100).toFixed(1)}%`;
       box.querySelector('.card-grid').append(...set.cards.map(c => {
         // A yearly card found in an earlier year but not yet this one shows faded, with its years.
@@ -255,32 +256,32 @@ function renderCards() {
         el.querySelector('.card-icon').textContent = c.owned || past ? c.icon : '?';
         el.querySelector('strong').textContent = c.owned || past || set.kind === 'hood' ? c.name : '';
         // A quest card face down says nothing more than the note under the sets.
-        el.querySelector('small').textContent = past ? `Found ${c.years.join(', ')}. ${c.hint}.`
+        el.querySelector('small').textContent = past ? t('Found {years}. {hint}.', { years: c.years.join(', '), hint: c.hint })
           : c.owned ? c.detail : set.kind === 'quest' && !set.boss && !set.expedition ? '' : c.hint;
         el.querySelector('.editions').textContent = c.owned && c.years && c.years.length > 1 ? `×${c.years.length}` : '';
-        el.title = c.owned ? `${c.name}: ${c.detail}` + (c.years && c.years.length > 1 ? ` (found in ${c.years.join(', ')})` : '')
-          : past ? `${c.name}: found in ${c.years.join(', ')}. ${c.hint} in ${year} for this year's.` : c.hint;
+        el.title = c.owned ? `${c.name}: ${c.detail}` + (c.years && c.years.length > 1 ? ' ' + t('(found in {years})', { years: c.years.join(', ') }) : '')
+          : past ? t("{name}: found in {years}. {hint} in {year} for this year's.", { name: c.name, years: c.years.join(', '), hint: c.hint, year }) : c.hint;
         return el;
       }));
       items.push(box);
     }
-    if (title === 'Travels' && !cardsLookedBack) {
+    if (group === 'travels' && !cardsLookedBack) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'link-button look-back';
-      button.textContent = 'Look back for past travels (once)';
-      button.title = 'Add the countries and towns from all your past activities to Passport and Places. Only once.';
+      button.textContent = t('Look back for past travels (once)');
+      button.title = t('Add the countries and towns from all your past activities to Passport and Places. Only once.');
       button.onclick = () => lookBack(button);
       items.push(button);
     }
   }
   document.getElementById('card-sets').replaceChildren(...items);
   // Everything found, every year: it only ever goes up.
-  document.getElementById('cards-count').textContent = `${cards.length} found`;
+  document.getElementById('cards-count').textContent = t('{n} found', { n: cards.length });
   document.getElementById('cards-note').textContent = (now
-    ? `Each quest you finish turns over a ${now.icon} ${now.name} card.`
-    : 'Every quest set you can collect now is complete: next month brings a new season.')
-    + " Expeditions turn over their own themes, and beating the month's boss its legend. Running sets start again every January, and last year's cards stay.";
+    ? t('Each quest you finish turns over a {icon} {name} card.', { icon: now.icon, name: now.name })
+    : t('Every quest set you can collect now is complete: next month brings a new season.'))
+    + ' ' + t("Expeditions turn over their own themes, and beating the month's boss its legend. Running sets start again every January, and last year's cards stay.");
 }
 
 // Shows this year's trophies, then all-time ones. Earlier years' are kept on
@@ -298,7 +299,7 @@ function renderTrophies() {
   if (!shown) {
     const empty = document.createElement('li');
     empty.className = 'trophy-empty';
-    empty.textContent = 'None yet. Add a street area and go explore it.';
+    empty.textContent = t('None yet. Add a street area and go explore it.');
     list.replaceChildren(empty);
     return;
   }
@@ -307,7 +308,7 @@ function renderTrophies() {
     if (!group.length) continue;
     const heading = document.createElement('li');
     heading.className = 'trophy-group';
-    heading.textContent = y ? String(y) : 'All time';
+    heading.textContent = y ? String(y) : t('All time');
     items.push(heading);
     for (const a of group) {
       const li = document.createElement('li');
@@ -338,7 +339,10 @@ function toast(title, detail) {
 // A distance to cover each week and/or month, in the primary sport. Stats.goal does the
 // sums; the goals themselves are saved on the server, so they follow you
 // between devices. Reaching one while the page is open gets a note.
-const GOAL_PERIODS = { week: { label: 'Week', every: 'week' }, month: { label: 'Month', every: 'month' } };
+const GOAL_PERIODS = {
+  week: { label: t('Week'), reached: t('Weekly goal reached'), sofar: t('{distance} this week'), met: t('Goal met in {n} of the last {total} weeks') },
+  month: { label: t('Month'), reached: t('Monthly goal reached'), sofar: t('{distance} this month'), met: t('Goal met in {n} of the last {total} months') },
+};
 let goals = { week: null, month: null };
 let goalsMet = {};  // period -> whether it was met at the last render, to notice reaching it
 
@@ -358,14 +362,14 @@ function renderGoals() {
   const tracks = [...loaded.values()].map(e => e.track);
   const rows = [];
   const summary = [];
-  for (const [period, { label, every }] of Object.entries(GOAL_PERIODS)) {
+  for (const [period, { label, reached, sofar, met: metText }] of Object.entries(GOAL_PERIODS)) {
     const target = goals[period] && goals[period] * 1000;
     if (!target) continue;
     const g = Stats.goal(tracks, period);
     const share = g.metres / target;
     const met = share >= 1;
     if (goalsMet[period] === false && met && loaded.size) {
-      toast(`🎯 ${label}ly goal reached`, `${statKm(g.metres)} this ${every}`);
+      toast(`🎯 ${reached}`, sofar.replace('{distance}', statKm(g.metres)));
     }
     goalsMet[period] = met;
     summary.push(met ? `${label} ✓` : `${label} ${Math.round(share * 100)}%`);
@@ -377,10 +381,11 @@ function renderGoals() {
     row.querySelector('.progress-label').textContent = label;
     row.querySelector('.bar span').style.width = Math.min(100, share * 100).toFixed(1) + '%';
     row.querySelector('strong').textContent = Math.round(share * 100) + '%';
-    const daysLeft = g.daysLeft === 1 ? 'last day' : `${g.daysLeft} days left`;
+    const daysLeft = g.daysLeft === 1 ? t('last day') : tn('{n} day left', '{n} days left', g.daysLeft);
+    const of = t('{have} of {target}', { have: statKm(g.metres), target: statKm(target) });
     row.querySelector('small').textContent = met
-      ? `${statKm(g.metres)} of ${statKm(target)}: done 🎉`
-      : `${statKm(g.metres)} of ${statKm(target)} · ${statKm(target - g.metres)} to go · ${daysLeft}`;
+      ? of + ': ' + t('done') + ' 🎉'
+      : of + ' · ' + t('{distance} to go', { distance: statKm(target - g.metres) }) + ` · ${daysLeft}`;
 
     // The ones before: a bar each, full height at the goal, green if it was met.
     const history = document.createElement('div');
@@ -391,22 +396,22 @@ function renderGoals() {
       const bar = document.createElement('span');
       bar.classList.toggle('met', h.metres >= target);
       bar.style.height = Math.max(4, (h.metres / top) * 100) + '%';
-      bar.title = `${period === 'week' ? 'Week of ' + h.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      bar.title = `${period === 'week' ? t('Week of {date}', { date: h.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) })
         : h.start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}: ${statKm(h.metres)}`;
       history.append(bar);
     }
     const line = document.createElement('div');
     line.className = 'goal-past';
     const text = document.createElement('small');
-    text.textContent = `Met ${hit} of last ${g.history.length}`;
-    text.title = `Goal met in ${hit} of the last ${g.history.length} ${every}s`;
+    text.textContent = t('Met {n} of last {total}', { n: hit, total: g.history.length });
+    text.title = metText.replace('{n}', hit).replace('{total}', g.history.length);
     line.append(history, text);
     rows.push(row, line);
   }
   if (!rows.length) {
     const empty = document.createElement('small');
     empty.className = 'hint';
-    empty.textContent = readOnly() ? 'No goals set.' : 'No goals yet. Set a distance to cover each week or month.';
+    empty.textContent = readOnly() ? t('No goals set.') : t('No goals yet. Set a distance to cover each week or month.');
     rows.push(empty);
   }
   document.getElementById('goals-progress').replaceChildren(...rows);
