@@ -294,6 +294,7 @@ I18n.add('fr', {
   'Getting Started': "Premiers pas",
   'Planning Routes': "Planifier des itinéraires",
   'Guest Sharing': "Partage avec des invités",
+  'Your Account': "Votre compte",
   'About feets': "À propos de feets",
   'feets is an activity mapping and route planning app made by 8r4d.': "feets est une application de cartographie d'activités et de planification d'itinéraires créée par 8r4d.",
   "What's new (changelog)": "Nouveautés (journal des modifications)",

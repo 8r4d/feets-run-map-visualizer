@@ -3012,7 +3012,7 @@ function add_achievements(int $userId, array $b): array {
 // Like achievements: found in the browser (cards.js), remembered here with
 // the date each was first found. Like XP, only from here on: cards_since is
 // set the first time they're asked for, a day back so that day's run counts,
-// and only activities recorded after it find any (app.js checks).
+// and only activities recorded after it find any (app-trophies.js checks).
 
 function list_cards(int $userId): array {
     db()->prepare('UPDATE users SET cards_since = NOW() - INTERVAL 1 DAY WHERE id = ? AND cards_since IS NULL')->execute([$userId]);
@@ -3310,7 +3310,7 @@ function race_create(int $userId, array $b): array {
     if (!$route) {
         fail('Route not found', 404);
     }
-    // The route's line, as routePoints() in app.js draws it.
+    // The route's line, as routePoints() in app-plan.js draws it.
     $data = json_decode($route['data'], true);
     $points = [];
     foreach ($data['legs'] ?: $data['waypoints'] as $k => $leg) {

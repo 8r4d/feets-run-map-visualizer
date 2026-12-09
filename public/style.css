@@ -2026,7 +2026,7 @@ body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
-/* An arrow pointing the way it's going (the span is rotated in app.js) */
+/* An arrow pointing the way it's going (the span is rotated in app-plan.js) */
 .trace-marker span::after {
   content: '';
   position: absolute;
@@ -3539,7 +3539,7 @@ body {
 }
 
 /* Welcome card for a new account with no tracks (see updateWelcome in
-   app.js). Until the first track arrives, the boxes that would be empty are
+   app-tracks.js). Until the first track arrives, the boxes that would be empty are
    hidden, so the card is what there is to look at. */
 #welcome {
   display: flex;

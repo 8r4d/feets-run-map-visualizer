@@ -294,6 +294,7 @@ I18n.add('ja', {
   'Getting Started': 'はじめに',
   'Planning Routes': 'ルートの作成',
   'Guest Sharing': 'ゲストとの共有',
+  'Your Account': 'アカウント',
   'About feets': 'feets について',
   'feets is an activity mapping and route planning app made by 8r4d.': 'feets は 8r4d が作った、アクティビティの地図とルート作成のアプリです。',
   "What's new (changelog)": '新機能（変更履歴）',

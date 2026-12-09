@@ -165,7 +165,7 @@ const OSM = (() => {
   }
 
   // The boundaries a point is inside: [{osmId, name, level}]. Lighter than
-  // candidates(), for the background search for places you run (app.js).
+  // candidates(), for the background search for places you run (app-tools.js).
   async function containing(lat, lon) {
     const result = await overpass(`[out:json][timeout:25];
       is_in(${lat.toFixed(5)},${lon.toFixed(5)})->.here;
@@ -288,7 +288,7 @@ const OSM = (() => {
   // The country and town a point is in, from Nominatim's reverse lookup:
   // { cc (two letters, lower case), country, town } (town '' when there's
   // none), or null where it can't say (out at sea, say). For cards.js's
-  // Passport and Places; app.js keeps each run's answer, so a run is only
+  // Passport and Places; app-trophies.js keeps each run's answer, so a run is only
   // looked up once.
   async function place(lat, lon) {
     const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1`

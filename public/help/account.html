@@ -1,0 +1,86 @@
+<!--
+  A feets help page: passwords, Strava, colours, and the admin's tools.
+  See overview.html for how help pages work.
+-->
+<h1>Your account</h1>
+
+<p>Most of what's here is under <em>Account</em> and <em>Add tracks</em> in
+the sidebar. Language and units are in
+<a href="overview.html">Getting Started</a>; sharing your map is in
+<a href="guests.html">Guests and sharing</a>.</p>
+
+<h3>Passwords</h3>
+<ul>
+  <li><strong>Changing yours:</strong> <em>Change password</em> under
+    <em>Account</em>. It asks for your current password first.</li>
+  <li><strong>Forgotten it:</strong> ask the admin for a reset link. It works
+    once, within 48 hours, and lets you choose a new password.</li>
+  <li><strong>The admin, locked out:</strong> on the login screen, choose
+    <em>Forgot password?</em> and enter the <em>app_password</em> from
+    <em>feets-config.php</em>, your username and a new password.</li>
+</ul>
+
+<h3>Strava</h3>
+<p>In <em>Add tracks</em>, <em>Connect with Strava</em> takes you to Strava
+to say yes, then back to feets. Once you're connected:</p>
+<ul>
+  <li><strong>Import from Strava</strong> brings in every activity you
+    haven't imported yet. feets also does this by itself each time you open
+    it. Activities with no GPS route, such as treadmill runs and ones you
+    typed in by hand, are skipped.</li>
+  <li><strong>Strava's limits:</strong> Strava only allows so many requests
+    every 15 minutes. A big first import stops when it reaches the limit and
+    carries on by itself in the next 15-minute window, as long as feets stays
+    open. If you close it, the next <em>Import from Strava</em> picks up where
+    it stopped.</li>
+  <li><strong>Refresh names</strong> picks up names and activity types you've
+    changed on Strava since importing.</li>
+  <li><strong>Automatic import:</strong> when the admin has turned it on, it
+    says <em>New Strava activities are imported automatically</em>. New
+    activities then arrive by themselves, even with feets closed, and an
+    activity you rename on Strava or delete there is renamed or deleted here
+    too. If feets can't handle one straight away, it's picked up the next time
+    you open feets.</li>
+  <li><strong>Disconnect</strong> unlinks your Strava account. The activities
+    you've already imported stay in feets. Taking feets's access away in
+    Strava's own settings does the same.</li>
+</ul>
+<p>Deleting an imported activity in feets doesn't touch it on Strava.</p>
+
+<h3>Colours</h3>
+<p>🎨 beside the title picks the colours: <em>classic</em>, one of the
+seasons, or <em>seasonal</em>, which follows the time of year (by the northern
+seasons) and puts on a holiday's own colours for a few days around New Year,
+Valentine's Day, St Patrick's Day, Easter, Canada Day, Halloween and
+Christmas. <em>Neon</em> is dark only. The others have a light and a dark
+side, which ☾ switches between. The choice is kept in this browser only.</p>
+
+<h3>For the admin</h3>
+<p>The first account made on a feets site is its admin. Only the admin sees
+these, under <em>Account</em>:</p>
+<ul>
+  <li><strong>Invite member</strong> makes a link for someone to join with
+    their own tracks, routes and areas. <strong>Invite viewer</strong> makes
+    one for a view-only account that sees your map (see
+    <a href="guests.html">Guests and sharing</a>). Either link works once,
+    within 7 days.</li>
+  <li><strong>Reset a password</strong> asks for a username and gives you a
+    reset link to send them.</li>
+  <li><strong>All accounts and links</strong> lists every account, every view
+    link and every invite not used yet:
+    <ul>
+      <li><em>Reset password</em> makes a reset link for that account.</li>
+      <li><em>Sign out</em>, on an account that's signed in, logs it out on
+        every device. They can log in again.</li>
+      <li><em>Delete</em> removes a member and everything of theirs: tracks,
+        routes, areas, notes and the rest, and their view-only accounts too.
+        You type the username to confirm, and it can't be undone. A view-only
+        account just needs a yes.</li>
+      <li><em>Turn off</em> stops a view link working; <em>Cancel invite</em>
+        stops an invite.</li>
+    </ul>
+  </li>
+  <li><strong>Automatic import</strong> from Strava is one switch for the whole
+    site, under <em>Add tracks</em> once you've connected your own Strava
+    account. It needs the site to be reachable from the internet.</li>
+</ul>

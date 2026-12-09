@@ -1,6 +1,6 @@
 // The primary sport: the one sport a feets site is set up for, chosen by the
 // sysop in feets-config.php ('sport': run, walk or cycle) and handed over by
-// api.php's `me` (app.js calls use() before anything is worked out). It
+// api.php's `me` (app-start.js calls use() before anything is worked out). It
 // decides which activities count for trophies, quests, cards, streaks, XP,
 // fog and stats, and the distances those aim for. Activities of other types
 // still go on the map; they just don't count.

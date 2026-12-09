@@ -585,6 +585,17 @@ test('notes: dated entries on an activity and a map note, all in the Notebook', 
   await page.eval(`Promise.all(notes.map(n => Store.deleteNote(n.id))).then(loadNotes)`);
 });
 
+test('opens in each mode it was last left in', { skip }, async () => {
+  // The page's script is split across app.js and app-*.js: opening in a mode
+  // runs setMode while they load, so this catches it reaching a file not loaded yet.
+  for (const mode of ['heatmap', 'fog', 'streets', 'plan', 'tracks']) {
+    await page.eval(`localStorage.setItem('feets-mode', '${mode}')`);
+    await page.reload();
+    await page.waitFor(`document.querySelectorAll('#track-list li').length > 0`, { what: `the tracks, opened in ${mode} mode` });
+    assert.equal(await page.eval(`mapMode`), mode);
+  }
+});
+
 test('no errors on the page', { skip }, async () => {
   assert.deepEqual(page.errors.map(e => e.exception?.description || e.text), []);
 });

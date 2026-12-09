@@ -12,7 +12,7 @@
 //   turned gold when every street in it has been done that year. Last year's
 //   cards stay, and show while this year's are still to find.
 // - open-ended, found once and never complete: Passport, a stamp for each
-//   country you run in, and Places, a card for each town. app.js looks up
+//   country you run in, and Places, a card for each town. app-trophies.js looks up
 //   where each run was (OSM.place).
 //   A run finds at most one card in each set: of the ones it could, one at
 //   random (the same one on every device). The rest wait for another run.
@@ -311,7 +311,7 @@ const Cards = (() => {
   }
 
   // The found cards activities have found: [{ code, detail }]. tracks:
-  // activities in the primary sport that count (see app.js). They're gone through oldest first,
+  // activities in the primary sport that count (see app-trophies.js). They're gone through oldest first,
   // each finding at most one card per set, picked by hashing the run's id
   // with the set's, so it's the same pick every time and on every device.
   // home: [lat, lon] for Globetrotter and local times; places: Map(track id ->

@@ -276,7 +276,16 @@ load quickly. The original GPX is kept for the ↓ download.
 | `feets-config.example.php` | The same file with placeholders, kept in git. Copy it to `feets-config.php` to set up a new install. |
 | `public/api.php`     | Accounts, logins, invites, tracks and Strava import, all in MySQL. It's the only backend code. |
 | `public/index.html`  | Page layout. Loads Leaflet from a CDN.                   |
-| `public/app.js`      | Map setup, track list UI, file upload handling, login form. |
+| `public/app.js`      | The page's script, starting with the map, its modes, filters and the calendar. It continues in the `app-*.js` files below, loaded in order. |
+| `public/app-tracks.js` | The welcome card, removing stray points, and adding files. |
+| `public/app-streets.js` | Streets mode: street coverage. |
+| `public/app-trophies.js` | Trophies, cards and distance goals. |
+| `public/app-plan.js` | Plan mode: route planning, tracing a route, starting points and landmarks. |
+| `public/app-notes.js` | Notes and the Notebook. |
+| `public/app-account.js` | Accounts, login, Strava, admin, virtual races and Help. |
+| `public/app-tools.js` | Street maps for places you run, GPS art, ghost races and segments. |
+| `public/app-quests.js` | Streaks, weekly quests and XP. |
+| `public/app-start.js` | Startup, run last. |
 | `public/gpx.js`      | Parses GPX tracks, routes and waypoints in the browser, and works out distance. |
 | `public/convert.js`  | Turns FIT and TCX files (and gzipped ones) into GPX before they're uploaded. |
 | `public/units.js`    | Kilometres or miles: how distances, paces and heights are shown and typed. |

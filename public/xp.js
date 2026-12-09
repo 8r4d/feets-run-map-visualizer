@@ -12,7 +12,7 @@
 //   ones: each activity, the new streets it covered, a new best over 1K, 5K,
 //   10K, half or marathon, a new best on a segment, and each week that kept
 //   the new-streets streak going
-// - awarded as they happen, by app.js: finishing a weekly quest, and earning
+// - awarded as they happen, by app-quests.js: finishing a weekly quest, and earning
 //   a trophy (not when a check earns more than TROPHY_BATCH at once, which is
 //   an import, not a run)
 // Deleting an activity takes away what it earned (api.php does that).
@@ -135,7 +135,7 @@ const Xp = (() => {
   // more than IDLE_GRACE days after the last activity that earned XP (or
   // after XP started). [{ kind: 'idle', ref, points (negative), detail }], in
   // date order. An activity that turns up late can make some of these days
-  // not idle after all; app.js takes those back (see the ledger's retract).
+  // not idle after all; app-quests.js takes those back (see the ledger's retract).
   function idleEvents({ since, tracks, now = Date.now() }) {
     const active = new Set(tracks.filter(t => t.time && counts(t, since)).map(t => dayId(new Date(timeOf(t)))));
     const out = [];

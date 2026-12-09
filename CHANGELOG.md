@@ -5,6 +5,14 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.33.3 — 2026-12-09
+
+- Help: a new Your Account page (passwords, Strava import and its limits,
+  colours, and the admin's invites, reset links and account list), and
+  Getting Started now says how to add, refresh and remove an area in Road Fill.
+- The page's script, app.js, is split into app.js and nine app-*.js files by
+  feature, loaded in order. Nothing changes in how feets works.
+
 ## 1.33.2 — 2026-12-09
 
 - Faster requests: the database tables are checked and updated only the

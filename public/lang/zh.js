@@ -294,6 +294,7 @@ I18n.add('zh', {
   'Getting Started': '入门',
   'Planning Routes': '规划路线',
   'Guest Sharing': '访客分享',
+  'Your Account': '你的账户',
   'About feets': '关于 feets',
   'feets is an activity mapping and route planning app made by 8r4d.': 'feets 是由 8r4d 开发的活动地图和路线规划应用。',
   "What's new (changelog)": '更新内容（更新日志）',

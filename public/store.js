@@ -1,9 +1,9 @@
 // Talks to api.php, which keeps accounts and tracks in MySQL.
 // The login itself lives in an HttpOnly session cookie the browser sends automatically.
 const Store = (() => {
-  // Set by app.js: called whenever the server says we're not logged in.
+  // Set by app-account.js: called whenever the server says we're not logged in.
   let onLoggedOut = () => {};
-  // Set by app.js when the page was opened with a view link (?view=CODE):
+  // Set by app-account.js when the page was opened with a view link (?view=CODE):
   // sent with every request in place of a login.
   let viewCode = '';
 
@@ -88,7 +88,7 @@ const Store = (() => {
     areas: () => json('GET', '?action=areas'),
     saveArea: area => json('POST', '?action=area_save', area),  // { osmId, name, data } → stored area
     deleteArea: id => json('POST', `?action=area_delete&id=${id}`),
-    // Finding areas for places you run (see findAreas in app.js). A claim resolves to
+    // Finding areas for places you run (see findAreas in app-tools.js). A claim resolves to
     // { go, skip, again }: go is false if another device or tab had a turn lately;
     // again, while the account is new, is the seconds until the next turn (else null).
     claimAreaScan: () => json('POST', '?action=area_scan_claim'),
