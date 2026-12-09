@@ -780,13 +780,15 @@ body {
   text-align: left;
 }
 
-#mode-bar #todo .hint {
+#mode-bar #todo .hint,
+#mode-bar #finished .hint {
   margin-top: 0;  /* the sidebar tucks it up under the heading; here the list scrolls and would clip it */
 }
 
 /* The long lists scroll inside their column, so the bar stays short. */
 #mode-bar #hood-coverage table,
 #mode-bar #todo .panel-body,
+#mode-bar #finished .panel-body,
 #mode-bar #unrunnable .panel-body {
   display: block;
   max-height: 120px;
@@ -2232,6 +2234,7 @@ body {
 
 /* Collapsible boxes inside the Streets and Plan panels */
 #todo summary,
+#finished summary,
 #unrunnable summary,
 #starts summary,
 #landmarks summary,
@@ -2240,6 +2243,7 @@ body {
 }
 
 #todo .count,
+#finished .count,
 #unrunnable .count,
 #starts .count,
 #landmarks .count,
@@ -2248,12 +2252,14 @@ body {
   color: var(--muted);
 }
 
-#todo .hint {
+#todo .hint,
+#finished .hint {
   margin-top: -6px;
   color: var(--muted);
 }
 
-#todo-list {
+#todo-list,
+#finished-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2262,7 +2268,8 @@ body {
   gap: 4px;
 }
 
-#todo-list li {
+#todo-list li,
+#finished-list li {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -2274,24 +2281,28 @@ body {
   cursor: pointer;
 }
 
-#todo-list li:hover {
+#todo-list li:hover,
+#finished-list li:hover {
   border-color: var(--primary);
 }
 
-#todo-list .swatch {
+#todo-list .swatch,
+#finished-list .swatch {
   width: 12px;
   height: 4px;
   border-radius: 2px;
 }
 
-#todo-list strong {
+#todo-list strong,
+#finished-list strong {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-#todo-list small {
+#todo-list small,
+#finished-list small {
   color: var(--muted);
 }
 
@@ -4308,4 +4319,29 @@ body.race-page {
   .review-tile strong {
     font-size: 20px;
   }
+}
+
+/* Road Fill: choosing what the street colours mean (see colourBy in app-streets.js). */
+#street-colour-row {
+  margin: 8px 0 2px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+#street-colour-row select {
+  margin-left: 6px;
+}
+
+.street-popup .street-finished {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* Dark: the newest streets' navy would vanish against the panel, so swatches
+   get a faint light edge (the map under the lines stays light; see --fade-color). */
+[data-theme="dark"] .legend span:not(.dashed):not(.dotted)::before,
+[data-theme="dark"] #finished-list .swatch,
+[data-theme="dark"] #todo-list .swatch {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
 }

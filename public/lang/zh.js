@@ -970,4 +970,22 @@ I18n.add('zh', {
   'Your year in review': '年度回顾',
   'Save image': '保存图片',
   'A picture of your year, to save or share': '一张你这一年的图片，可保存或分享',
+
+  // --- Road Fill: when streets were finished ---
+  'finished {date}': '完成于 {date}',
+  'not finished': '未完成',
+  'this month': '本月',
+  'earlier this year': '今年早些时候',
+  'before that': '更早',
+  '({n} this month)': '（本月 {n}）',
+  'no date': '无日期',
+  'Finished by {name}': '由{name}完成',
+  'Finished {date} by {name}': '{date} 由{name}完成',
+  '{distance} left': '还剩 {distance}',
+  '{distance} away': '距离 {distance}',
+  'Colour streets by': '街道着色依据',
+  'how much is done': '完成程度',
+  'when they were finished': '完成时间',
+  'Finished lately': '最近完成',
+  'Newest first, with the activity that finished each': '最新的在前，并注明完成它的活动',
 });

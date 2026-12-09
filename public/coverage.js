@@ -76,9 +76,10 @@ const Coverage = (() => {
 
   // segmentsList: every track's segments, i.e. [[[lat, lon], ...], ...] per track.
   // Returns visited point flags and each street's visited fraction.
-  function compute(prep, segmentsList) {
+  // Marks the street points one activity's segments pass, in visited. onNew(k),
+  // if given, hears of each point visited for the first time.
+  function mark(prep, segments, visited, onNew) {
     const { x, y, angle, owner, grid, kx, ky, lat0, lon0, bounds } = prep;
-    const visited = new Uint8Array(prep.n);
     const nearby = [];
     const r2 = RADIUS * RADIUS;
 
@@ -100,27 +101,33 @@ const Coverage = (() => {
       }
       if (best < 0) return;
       // Credit only the nearest street.
-      for (const k of nearby) if (owner[k] === owner[best]) visited[k] = 1;
-    }
-
-    for (const segments of segmentsList) {
-      for (const seg of segments) {
-        for (let i = 1; i < seg.length; i++) {
-          const [lat1, lon1] = seg[i - 1], [lat2, lon2] = seg[i];
-          // Skip parts of the track nowhere near the area.
-          if ((lat1 < bounds[0] && lat2 < bounds[0]) || (lat1 > bounds[2] && lat2 > bounds[2])
-            || (lon1 < bounds[1] && lon2 < bounds[1]) || (lon1 > bounds[3] && lon2 > bounds[3])) continue;
-          const ax = (lon1 - lon0) * kx, ay = (lat1 - lat0) * ky;
-          const bx = (lon2 - lon0) * kx, by = (lat2 - lat0) * ky;
-          const length = Math.hypot(bx - ax, by - ay);
-          if (length === 0) continue;
-          const heading = Math.atan2(by - ay, bx - ax);
-          const steps = Math.ceil(length / STEP);
-          for (let s = 0; s <= steps; s++) sample(ax + (bx - ax) * s / steps, ay + (by - ay) * s / steps, heading);
-        }
+      for (const k of nearby) {
+        if (owner[k] !== owner[best] || visited[k]) continue;
+        visited[k] = 1;
+        if (onNew) onNew(k);
       }
     }
 
+    for (const seg of segments) {
+      for (let i = 1; i < seg.length; i++) {
+        const [lat1, lon1] = seg[i - 1], [lat2, lon2] = seg[i];
+        // Skip parts of the track nowhere near the area.
+        if ((lat1 < bounds[0] && lat2 < bounds[0]) || (lat1 > bounds[2] && lat2 > bounds[2])
+          || (lon1 < bounds[1] && lon2 < bounds[1]) || (lon1 > bounds[3] && lon2 > bounds[3])) continue;
+        const ax = (lon1 - lon0) * kx, ay = (lat1 - lat0) * ky;
+        const bx = (lon2 - lon0) * kx, by = (lat2 - lat0) * ky;
+        const length = Math.hypot(bx - ax, by - ay);
+        if (length === 0) continue;
+        const heading = Math.atan2(by - ay, bx - ax);
+        const steps = Math.ceil(length / STEP);
+        for (let s = 0; s <= steps; s++) sample(ax + (bx - ax) * s / steps, ay + (by - ay) * s / steps, heading);
+      }
+    }
+  }
+
+  function compute(prep, segmentsList) {
+    const visited = new Uint8Array(prep.n);
+    for (const segments of segmentsList) mark(prep, segments, visited);
     const streets = prep.area.data.streets;
     const fraction = new Float32Array(streets.length);
     for (let w = 0; w < streets.length; w++) {
@@ -129,6 +136,39 @@ const Coverage = (() => {
       fraction[w] = count / Math.max(1, prep.first[w + 1] - prep.first[w]);
     }
     return { visited, fraction };
+  }
+
+  // When each street was finished: the activities, oldest first, are played
+  // over the area one at a time, and a street is finished by the activity that
+  // takes it to DONE. activities: [{ id, time (ms, or null: before all the
+  // dated ones), segments }]. groups: summarize()'s, so a named street is
+  // finished when all of it is done, as it's coloured. Returns, per street
+  // index and per group, { at: time or null, by: activity id or null }:
+  // at is undefined (and by null) for one not finished.
+  function history(prep, activities, groups = []) {
+    const streets = prep.area.data.streets;
+    const points = w => Math.max(1, prep.first[w + 1] - prep.first[w]);
+    const visited = new Uint8Array(prep.n);
+    const count = new Int32Array(streets.length);
+    const groupOf = new Int32Array(streets.length).fill(-1);
+    groups.forEach((g, i) => { for (const w of g.ways) groupOf[w] = i; });
+    // A group is done by length, as summarize() has it: each way's length times its share visited.
+    const groupLen = groups.map(g => g.ways.reduce((n, w) => n + streets[w].len, 0));
+    const groupCovered = new Float64Array(groups.length);
+    const ways = streets.map(() => ({ at: undefined, by: null }));
+    const done = groups.map(() => ({ at: undefined, by: null }));
+    for (const a of activities) {
+      mark(prep, a.segments, visited, k => {
+        const w = prep.owner[k];
+        count[w]++;
+        if (ways[w].at === undefined && isDone(count[w] / points(w))) ways[w] = { at: a.time, by: a.id };
+        const g = groupOf[w];
+        if (g < 0) return;
+        groupCovered[g] += streets[w].len / points(w);
+        if (done[g].at === undefined && groupLen[g] > 0 && isDone(groupCovered[g] / groupLen[g])) done[g] = { at: a.time, by: a.id };
+      });
+    }
+    return { ways, groups: done };
   }
 
   // prepare() for an area, kept until its unrunnable streets change. Shared
@@ -202,5 +242,5 @@ const Coverage = (() => {
     return { len: 0, covered: 0, streets: 0, done: 0 };
   }
 
-  return { prepare, prepared, compute, gain, summarize, isDone, RADIUS };
+  return { prepare, prepared, compute, history, gain, summarize, isDone, RADIUS };
 })();

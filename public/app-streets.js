@@ -39,6 +39,37 @@ const areaKind = level => (level <= 8 ? 'district' : level === 9 ? 'community' :
 const km = m => Units.short(m);  // "450 m", "3.2 km", "12 km"; in miles "350 ft", "2.1 mi"
 const streetColor = f => (Coverage.isDone(f) ? STREET_COLORS.done : f > 0.05 ? STREET_COLORS.started : STREET_COLORS.todo);
 
+// Coloured instead by when each street was finished (see Coverage.history):
+// one hue, darker the more recent; not finished in light grey. Remembered per browser.
+const WHEN_COLORS = { month: '#0b2e6f', year: '#2163c9', before: '#5c97e6', not: '#c4c4c4' };
+let colourBy = 'done';
+try { if (localStorage.getItem('feets-street-colour') === 'when') colourBy = 'when'; } catch {}
+const colourRow = document.getElementById('street-colour-row');
+const colourSelect = document.getElementById('street-colour');
+colourSelect.value = colourBy;
+colourSelect.onchange = () => {
+  colourBy = colourSelect.value;
+  try { localStorage.setItem('feets-street-colour', colourBy); } catch {}
+  updateCoverage();
+};
+
+// month, year or before for a finished time (null: an activity with no date,
+// so before the dated ones); not for undefined, never finished.
+function whenBucket(at, now = new Date()) {
+  if (at === undefined) return 'not';
+  if (at === null) return 'before';
+  const d = new Date(at);
+  if (d.getFullYear() !== now.getFullYear()) return 'before';
+  return d.getMonth() === now.getMonth() ? 'month' : 'year';
+}
+
+// The activities on the map, oldest first, for Coverage.history.
+const shownActivities = () => [...loaded.values()].filter(e => onMap(e.track))
+  .map(e => ({ id: e.track.id, time: e.track.time ? Date.parse(e.track.time) : null, segments: e.track.segments }))
+  .sort((a, b) => (a.time ?? -Infinity) - (b.time ?? -Infinity));
+
+const finishedDate = at => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 const escapeHtml = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function groupLabel(g) {
@@ -297,12 +328,17 @@ function updateCoverage() {
   if (severalAreas) {
     const segments = shown.map(e => e.track.segments);
     severalCoverage = { results: severalAreas.map(m => Coverage.compute(m.prep, segments)), tracks: shown.length };
+    if (colourBy === 'when') {
+      const activities = shownActivities();
+      severalCoverage.histories = severalAreas.map(m => Coverage.history(m.prep, activities));
+    }
     drawStreets();
     renderCoverage();
     return;
   }
   const result = Coverage.compute(activeArea.prep, shown.map(e => e.track.segments));
-  coverage = { result, summary: Coverage.summarize(activeArea.prep, result), tracks: shown.length };
+  const summary = Coverage.summarize(activeArea.prep, result);
+  coverage = { result, summary, tracks: shown.length, history: Coverage.history(activeArea.prep, shownActivities(), summary.groups) };
   drawStreets();
   renderCoverage();
 }
@@ -313,12 +349,13 @@ function drawStreets() {
   if (streetLayer) streetLayer.remove();
   streetLayer = L.layerGroup();
   const sets = severalAreas
-    ? severalAreas.map((m, i) => ({ ...m, fraction: severalCoverage.results[i].fraction }))
-    : [{ ...activeArea, fraction: coverage.result.fraction }];
+    ? severalAreas.map((m, i) => ({ ...m, fraction: severalCoverage.results[i].fraction, when: severalCoverage.histories && severalCoverage.histories[i].ways }))
+    : [{ ...activeArea, fraction: coverage.result.fraction, when: coverage.history.ways }];
+  const byWhen = colourBy === 'when';
   const picked = severalAreas ? null : pickedHoods();
   streetLines = new Map();
   const drawn = new Set();  // with several: the street pieces drawn so far
-  for (const { area, prep, fraction } of sets) {
+  for (const { area, prep, fraction, when } of sets) {
     const { data } = area;
     if (!severalAreas) {
       for (const hood of data.hoods) {
@@ -334,17 +371,21 @@ function drawStreets() {
       const f = fraction[w];
       const unrunnable = prep.excluded[w];
       const faded = picked && !picked.has(s.hood);  // outside the ticked neighbourhoods
+      const bucket = byWhen && when ? whenBucket(when[w].at) : null;
       const style = unrunnable
         ? { renderer: streetRenderer, color: STREET_COLORS.unrunnable, weight: 3, opacity: faded ? 0.3 : 0.8, dashArray: '2 6' }
         : {
           renderer: streetRenderer,
-          color: streetColor(f),
-          weight: s.cat === 'road' ? 4 : 3,
+          color: bucket ? WHEN_COLORS[bucket] : streetColor(f),
+          // By when: the newest a little thicker, the unfinished thinner, so it's not colour alone.
+          weight: (s.cat === 'road' ? 4 : 3) + (bucket === 'month' ? 1.5 : bucket === 'not' ? -1 : 0),
           opacity: faded ? 0.25 : 0.9,
           dashArray: s.cat === 'trail' ? '4 5' : null,
         };
       // Escaped: Leaflet shows a tooltip string as HTML, and names can be typed in (see nameWay).
-      const tip = `${escapeHtml(s.name || UNNAMED[s.cat])} · ${unrunnable ? t('off-limits') : Math.round(f * 100) + '%'}`;
+      const tip = `${escapeHtml(s.name || UNNAMED[s.cat])} · ` + (unrunnable ? t('off-limits')
+        : bucket && when[w].at ? escapeHtml(t('finished {date}', { date: finishedDate(when[w].at) }))
+          : bucket === 'not' ? `${Math.round(f * 100)}% · ` + t('not finished') : Math.round(f * 100) + '%');
       for (const run of s.runs) {
         if (severalAreas) {
           const key = `${s.id}:${run[0]}:${run[run.length - 1]}`;
@@ -381,6 +422,20 @@ function progressRow(label, totals) {
 function coverageLegend() {
   const legend = document.createElement('div');
   legend.className = 'legend';
+  if (colourBy === 'when') {
+    const keys = [['month', t('this month')], ['year', t('earlier this year')], ['before', t('before that')], ['not', t('not finished')]];
+    legend.append(...keys.map(([key, label]) => {
+      const span = document.createElement('span');
+      span.style.setProperty('--c', WHEN_COLORS[key]);
+      span.textContent = label;
+      return span;
+    }));
+    const dashed = document.createElement('span');
+    dashed.className = 'dashed';
+    dashed.textContent = t('trail');
+    legend.append(dashed);
+    return legend;
+  }
   legend.innerHTML = `<span style="--c:${STREET_COLORS.done}"></span><span style="--c:${STREET_COLORS.started}"></span>`
     + `<span style="--c:${STREET_COLORS.todo}"></span><span class="dashed"></span><span class="dotted"></span>`;
   const words = [t('done'), t('started'), t('not yet'), t('trail'), t('off-limits')];
@@ -394,13 +449,15 @@ function renderCoverage() {
   if (!activeArea || !coverage) {
     hoodBox.hidden = true;
     document.getElementById('todo').hidden = true;
+    document.getElementById('finished').hidden = true;
     document.getElementById('unrunnable').hidden = true;
     // Several areas: just the colours, no totals.
     if (severalCoverage) {
       const note = document.createElement('small');
       note.className = 'coverage-note';
       note.textContent = t('Colours only, for the tracks on the map. Pick one area for its totals and the streets still to cover.');
-      box.replaceChildren(coverageLegend(), note);
+      colourRow.hidden = false;
+      box.replaceChildren(coverageLegend(), colourRow, note);
     } else {
       box.replaceChildren();
     }
@@ -438,7 +495,8 @@ function renderCoverage() {
     + ' ' + t('Use the filters below to count only some, e.g. one activity type.')
     + (readOnly() ? '' : ' ' + t('Click a street to mark it off-limits.'));
   box.replaceChildren(...(picked ? [pickNote] : []),
-    ...cats.filter(c => total[c].len > 0).map(c => progressRow(CAT_LABELS[c], total[c])), legend, note);
+    ...cats.filter(c => total[c].len > 0).map(c => progressRow(CAT_LABELS[c], total[c])), legend, colourRow, note);
+  colourRow.hidden = false;
 
   hoodBox.hidden = !hoods.length;
   hoodBox.querySelector('.count').textContent = picked ? t('({n} ticked)', { n: picked.size }) : '';
@@ -468,6 +526,37 @@ function renderCoverage() {
   table.onchange = () => setPickedHoods([...table.querySelectorAll('input:checked')].map(c => Number(c.dataset.hood)));
   renderUnrunnable();
   renderTodo();
+  renderFinished();
+}
+
+// The streets finished, newest first, each with the activity that finished it
+// (see Coverage.history). The count is this month's.
+const FINISHED_LIMIT = 30;
+function renderFinished() {
+  const box = document.getElementById('finished');
+  if (!coverage || !coverage.history) { box.hidden = true; return; }
+  const picked = pickedHoods();
+  const now = new Date();
+  const finished = coverage.summary.groups
+    .map((g, i) => ({ g, ...coverage.history.groups[i] }))
+    .filter(x => x.g.done && x.at !== undefined && (!picked || picked.has(x.g.hood)))
+    .sort((a, b) => (b.at ?? -Infinity) - (a.at ?? -Infinity));
+  box.hidden = !finished.length;
+  const thisMonth = finished.filter(x => whenBucket(x.at, now) === 'month').length;
+  box.querySelector('.count').textContent = thisMonth ? t('({n} this month)', { n: thisMonth }) : `(${finished.length})`;
+  if (!box.open) return;
+  document.getElementById('finished-list').replaceChildren(...finished.slice(0, FINISHED_LIMIT).map(({ g, at, by }) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="swatch"></span><div class="name"><strong></strong><small></small></div>';
+    li.querySelector('.swatch').style.background = WHEN_COLORS[whenBucket(at, now)];
+    li.querySelector('strong').textContent = groupLabel(g);
+    const activity = loaded.get(by);
+    li.querySelector('small').textContent = [at ? finishedDate(at) : t('no date'), activity && activity.track.name, hoodName(g.hood)]
+      .filter(Boolean).join(' · ');
+    li.title = t('Show on map');
+    li.onclick = () => showGroup(g);
+    return li;
+  }));
 }
 
 // The streets marked unrunnable, each with a way to count it again.
@@ -522,6 +611,16 @@ function streetPopup(w, latlng) {
     ? t('Marked off-limits')
     : `${CAT_NAMES[s.cat]} · ` + t('{percent}% covered', { percent: Math.round(coverage.result.fraction[w] * 100) });
   box.append(title, info);
+  // When it was finished, and by which activity.
+  const done = coverage.history && coverage.history.ways[w];
+  if (!unrunnable && done && done.at !== undefined) {
+    const by = loaded.get(done.by);
+    const when = document.createElement('small');
+    when.className = 'street-finished';
+    when.textContent = done.at === null ? t('Finished by {name}', { name: by ? by.track.name : '?' })
+      : t('Finished {date} by {name}', { date: finishedDate(done.at), name: by ? by.track.name : '?' });
+    box.append(when);
+  }
   // A named street's notes are about all of it (as off-limits is); an unnamed path's about just that piece.
   const notesAbout = notesButton({ target: s.name ? `street:${s.cat}|${s.name}` : `way:${s.id}`,
     label: s.name || UNNAMED[s.cat], lat: latlng.lat, lon: latlng.lng });
@@ -678,8 +777,8 @@ function renderTodo() {
     li.querySelector('.swatch').style.background = streetColor(share);
     li.querySelector('strong').textContent = groupLabel(g);
     li.querySelector('small').textContent = [
-      CAT_NAMES[g.cat], hoodName(g.hood), `${Math.round(share * 100)}%`, `${km(g.len - g.covered)} left`,
-      here && `${km(distance)} away`,
+      CAT_NAMES[g.cat], hoodName(g.hood), `${Math.round(share * 100)}%`, t('{distance} left', { distance: km(g.len - g.covered) }),
+      here && t('{distance} away', { distance: km(distance) }),
     ].filter(Boolean).join(' · ');
     li.title = t('Show on map');
     li.onclick = () => showGroup(g);
@@ -703,7 +802,7 @@ map.on('moveend', () => { if (streetsMode && coverage) renderTodo(); });
 
 // The "Still to run", "Unrunnable streets" and "Saved routes" boxes remember
 // whether they're open.
-for (const id of ['todo', 'unrunnable', 'routes', 'stats-box', 'goals-box']) {
+for (const id of ['todo', 'finished', 'unrunnable', 'routes', 'stats-box', 'goals-box']) {
   const box = document.getElementById(id);
   try {
     const saved = localStorage.getItem(`feets-${id}-open`);
@@ -712,6 +811,7 @@ for (const id of ['todo', 'unrunnable', 'routes', 'stats-box', 'goals-box']) {
   box.addEventListener('toggle', () => {
     try { localStorage.setItem(`feets-${id}-open`, box.open ? 'yes' : 'no'); } catch {}
     if (id === 'todo' && box.open && streetsMode && coverage) renderTodo();
+    if (id === 'finished' && box.open && streetsMode && coverage) renderFinished();
   });
 }
 

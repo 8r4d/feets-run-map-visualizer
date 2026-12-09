@@ -970,4 +970,22 @@ I18n.add('ja', {
   'Your year in review': '1年の振り返り',
   'Save image': '画像を保存',
   'A picture of your year, to save or share': '保存や共有ができる、あなたの1年の画像',
+
+  // --- Road Fill: when streets were finished ---
+  'finished {date}': '{date} に完了',
+  'not finished': '未完了',
+  'this month': '今月',
+  'earlier this year': '今年の前半',
+  'before that': 'それ以前',
+  '({n} this month)': '（今月 {n}）',
+  'no date': '日付なし',
+  'Finished by {name}': '{name} で完了',
+  'Finished {date} by {name}': '{date}、{name} で完了',
+  '{distance} left': '残り {distance}',
+  '{distance} away': '{distance} 先',
+  'Colour streets by': '道の色分け',
+  'how much is done': '進み具合',
+  'when they were finished': '完了した時期',
+  'Finished lately': '最近完了した道',
+  'Newest first, with the activity that finished each': '新しい順。それぞれを完了したアクティビティ付き',
 });

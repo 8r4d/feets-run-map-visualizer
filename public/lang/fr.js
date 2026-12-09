@@ -1008,4 +1008,22 @@ I18n.add('fr', {
   'Your year in review': "Votre bilan de l'année",
   'Save image': "Enregistrer l'image",
   'A picture of your year, to save or share': "Une image de votre année, à enregistrer ou partager",
+
+  // --- Road Fill: when streets were finished ---
+  'finished {date}': "terminée le {date}",
+  'not finished': "pas terminée",
+  'this month': "ce mois-ci",
+  'earlier this year': "plus tôt cette année",
+  'before that': "avant",
+  '({n} this month)': "({n} ce mois-ci)",
+  'no date': "sans date",
+  'Finished by {name}': "Terminée par {name}",
+  'Finished {date} by {name}': "Terminée le {date} par {name}",
+  '{distance} left': "encore {distance}",
+  '{distance} away': "à {distance}",
+  'Colour streets by': "Colorer les rues selon",
+  'how much is done': "ce qui est fait",
+  'when they were finished': "la date où elles ont été terminées",
+  'Finished lately': "Terminées récemment",
+  'Newest first, with the activity that finished each': "Les plus récentes d'abord, avec l'activité qui a terminé chacune",
 });

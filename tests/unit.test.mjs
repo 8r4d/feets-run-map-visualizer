@@ -459,3 +459,40 @@ test('translations: tn() picks the form by the language\'s own plural rule', () 
   assert.equal(fr.tn('Counting the {n} track on the map.', 'Counting the {n} tracks on the map.', 1), 'Calcul sur 1 trace affichée sur la carte.');
   assert.equal(en.tn('{done} of {n} street done', '{done} of {n} streets done', 3, { done: 2 }), '2 of 3 streets done', 'other values too');
 });
+
+// --- Street coverage over time ---
+
+// An east-west street at `lat`, made of ways of `n` points 20 m apart.
+const way = (id, lat, lon0, name = '', n = 25) => ({ id, name, cat: 'road', hood: 0, len: (n - 1) * 20,
+  runs: [Array.from({ length: n }, (_, i) => [lat, lon0 + i * 20 / (111320 * Math.cos(lat * Math.PI / 180))])] });
+// A run along a street, east.
+const along = (s, from = 0, to = 1) => {
+  const r = s.runs[0], a = Math.floor(from * (r.length - 1)), b = Math.ceil(to * (r.length - 1));
+  return [r.slice(a, b + 1)];
+};
+
+test('coverage history: when each street was finished, and by which activity', () => {
+  const { Coverage } = loadScripts(['coverage.js']);
+  const west = way(1, 53.5, -113.5, 'Long Street'), east = way(2, 53.5, west.runs[0].at(-1)[1], 'Long Street');
+  const lane = way(3, 53.503, -113.5), alley = way(4, 53.506, -113.5);
+  const area = { data: { streets: [west, east, lane, alley], hoods: [{ name: 'Hood' }] } };
+  const prep = Coverage.prepare(area);
+  const runs = [
+    { id: 'undated', time: null, segments: along(lane) },
+    { id: 'first', time: Date.UTC(2026, 0, 5), segments: along(west) },
+    { id: 'half', time: Date.UTC(2026, 1, 5), segments: along(east, 0, 0.5) },
+    { id: 'rest', time: Date.UTC(2026, 2, 5), segments: along(east, 0.4, 1) },
+    { id: 'part', time: Date.UTC(2026, 3, 5), segments: along(alley, 0, 0.5) },
+  ];
+  const result = Coverage.compute(prep, runs.map(r => r.segments));
+  const { groups } = Coverage.summarize(prep, result);
+  const h = Coverage.history(prep, runs, groups);
+  assert.deepEqual(h.ways.map(x => x.by), ['first', 'rest', 'undated', null]);
+  assert.equal(h.ways[0].at, Date.UTC(2026, 0, 5));
+  assert.equal(h.ways[2].at, null, 'an activity with no date finishes it before the dated ones');
+  assert.equal(h.ways[3].at, undefined, 'half run: not finished');
+  const long = groups.findIndex(g => g.name === 'Long Street');
+  assert.equal(h.groups[long].at, Date.UTC(2026, 2, 5), 'a named street is finished when all of it is');
+  assert.equal(h.groups[long].by, 'rest');
+  assert.equal(groups.filter((g, i) => g.done !== (h.groups[i].at !== undefined)).length, 0, 'finished exactly where Road Fill colours it done');
+});

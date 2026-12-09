@@ -461,6 +461,43 @@ test('finding areas: a place on the edge of an area you have still counts, from 
   await page.waitFor(`document.querySelectorAll('#track-list li').length === 3 && !areas.length`, { what: 'back to three tracks' });
 });
 
+test('road fill: streets coloured by when they were finished, the newest listed, and the date in the popup', { skip }, async () => {
+  // Two streets going north, in Edmonton away from the other tests; a run along each, a year apart.
+  const street = (id, name, lon) => ({ id, name, cat: 'road', hood: 0, len: 500, runs: [[[53.601, lon], [53.6055, lon]]] });
+  const box = [[53.6, -113.5], [53.6, -113.48], [53.61, -113.48], [53.61, -113.5], [53.6, -113.5]];
+  const id = await page.eval(`Store.saveArea({ osmId: 999003, name: 'Finish Test', data: { boundary: [${JSON.stringify(box)}],
+    hoods: [{ name: 'Finish Hood', lines: [] }], streets: [${JSON.stringify(street(601, 'New Avenue', -113.495))}, ${JSON.stringify(street(602, 'Old Avenue', -113.49))}] } }).then(a => a.id)`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feets-finish-'));
+  const recent = Date.now() - 86400000, old = Date.UTC(new Date().getFullYear() - 1, 5, 1);
+  const files = [['Finish new', -113.495, recent], ['Finish old', -113.49, old]].map(([name, lon, at]) => {
+    const file = path.join(dir, `${name}.gpx`);
+    fs.writeFileSync(file, gpxText({ name, start: [53.601, lon], n: 30, step: 20, at }));
+    return file;
+  });
+  await page.reload();
+  await page.waitFor(`areas.some(a => a.id === ${id})`, { what: 'the area' });
+  await page.setFiles('#file-input', files);
+  await page.waitFor(`[...loaded.values()].filter(e => /^Finish /.test(e.track.name)).length === 2`, { what: 'the two runs' });
+  await page.eval(`setMode('streets'); setActiveArea(${id});
+    { const select = document.getElementById('street-colour'); select.value = 'when'; select.onchange(); }
+    document.getElementById('finished').open = true; renderFinished();`);
+  await page.waitFor(`document.querySelectorAll('#finished-list li').length === 2`, { what: 'both streets in Finished lately' });
+  const items = await page.eval(`[...document.querySelectorAll('#finished-list li')].map(li => li.textContent)`);
+  assert.match(items[0], /^New Avenue.*Finish new/, 'newest first, with the run that finished it');
+  assert.match(items[1], /^Old Avenue.*Finish old/);
+  assert.match(await page.eval(`document.querySelector('#finished .count').textContent`), /1 this month/);
+  assert.match(await page.eval(`document.querySelector('#coverage .legend').textContent`), /this month.*earlier this year.*before that.*not finished/);
+  const popup = await page.eval(`(() => { streetPopup(0, L.latLng(53.603, -113.495)); return document.querySelector('.street-popup').textContent; })()`);
+  assert.match(popup, /Finished .* by Finish new/);
+  await snap('road-fill-when');
+  // Back to how much is done, and tidy up for the tests after.
+  await page.eval(`map.closePopup(); { const select = document.getElementById('street-colour'); select.value = 'done'; select.onchange(); } setMode('tracks')`);
+  await page.eval(`fetch('api.php').then(r => r.json()).then(ts => Promise.all(ts.filter(t => /^Finish /.test(t.name))
+    .map(t => fetch('api.php?action=delete&id=' + t.id, { method: 'POST', body: '{}' })))).then(() => Store.deleteArea(${id}))`);
+  await page.reload();
+  await page.waitFor(`document.querySelectorAll('#track-list li').length === 3 && !areas.length`, { what: 'back to three tracks' });
+});
+
 test('starting points: placed on the map, with a card of what is there, also on a view link', { skip }, async () => {
   await page.eval(`document.querySelector('#mode [data-mode=plan]').click()`);
   await page.eval(`document.getElementById('start-add').click()`);
