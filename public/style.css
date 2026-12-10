@@ -4373,6 +4373,42 @@ body.race-page {
   text-align: center;
 }
 
+/* Fingerprints (reviewFingerprints): six across, even on a phone. */
+.review-prints {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px 6px;
+}
+
+.review-print {
+  margin: 0;
+  padding: 4px 2px 2px;
+  border-radius: 6px;
+  cursor: default;
+  outline: none;
+}
+
+.review-print.picked,
+.review-print:focus-visible {
+  background: var(--surface-2);
+}
+
+.review-print svg {
+  display: block;
+  width: 100%;
+}
+
+.review-print figcaption {
+  margin-top: 2px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.review-prints + .review-note + .review-readout {
+  margin-top: 6px;
+}
+
 /* Routes you came back to (reviewRoutes): a constellation per route. */
 .review-route-grid {
   display: grid;

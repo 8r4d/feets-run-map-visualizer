@@ -43,6 +43,8 @@
 //   POST api.php?action=track_metrics  works out pace, time and elevation for older tracks, a batch at a time:
 //                                      {metrics: {id: metrics}, remaining}
 //   GET  api.php?action=track_profile&id=ID  {profile: [[km, metres]] or null}
+//   GET  api.php?action=track_shapes&ids=1,2  up to 24 activities' shapes in 28 stretches, for fingerprints:
+//                                      {shapes: {id: [[elevation or null, moving seconds or null], ...] or null}}
 //   GET  api.php?action=track_points&id=ID   every point in the GPX, for removing stray ones and for ghost
 //                                      races: {points: [[lat, lon, segment, time (Unix seconds, or null)]]}
 //   POST api.php?action=track_edit&id=ID     {remove: [point indexes, as in track_points]}: takes those points out of
@@ -1278,27 +1280,25 @@ function gpx_points(string $gpx): Generator {
     }
 }
 
-// Returns [metrics, profile]. metrics: { moving, elapsed (seconds), climb
-// (metres), efforts: { "5000": seconds, ... } }, null where the file has no
-// data for it. Efforts are the fastest stretch of each EFFORTS distance, by
-// the clock, like Strava's. profile: [[km, metres], ...] or null.
-function gpx_metrics(string $gpx): array {
-    // One line through every segment: the distance along it (gaps between
-    // segments don't count), and the time and elevation at each point.
-    // The line only moves on once a point is MIN_STEP from the last one it
-    // moved to, so GPS jitter (standing still, or wobbling either side of the
-    // path) doesn't add distance or moving time.
-    $dist = $times = $eles = [];
-    $total = $moving = 0.0;
+// One line through every segment of a GPX: per point, the distance along it
+// (gaps between segments don't count), its time and elevation (or null), and
+// the moving seconds counted on reaching it. The line only moves on once a
+// point is MIN_STEP from the last one it moved to, so GPS jitter (standing
+// still, or wobbling either side of the path) doesn't add distance or moving
+// time. Returns [dist, times, eles, moved].
+function gpx_line(string $gpx): array {
+    $dist = $times = $eles = $moved = [];
+    $total = 0.0;
     $anchor = null;  // [segment, lat, lon, ele, time]
     foreach (gpx_points($gpx) as $point) {
         [$segment, $lat, $lon, $ele, $time] = $point;
+        $step = 0;
         if ($anchor && $anchor[0] === $segment) {
             $d = haversine($anchor[1], $anchor[2], $lat, $lon);
             $dt = $time !== null && $anchor[4] !== null ? $time - $anchor[4] : 0;
             if ($d >= MIN_STEP && !($dt > 0 && $d / $dt > GLITCH_SPEED)) {
                 if ($dt > 0 && $d / $dt >= MOVING_SPEED) {
-                    $moving += $dt;
+                    $step = $dt;
                 }
                 $total += $d;
                 $anchor = $point;
@@ -1309,7 +1309,63 @@ function gpx_metrics(string $gpx): array {
         $dist[] = $total;
         $times[] = $time;
         $eles[] = $ele;
+        $moved[] = $step;
     }
+    return [$dist, $times, $eles, $moved];
+}
+
+// An activity's shape in SHAPE_BINS equal stretches of distance, for Year in
+// review's fingerprints: per stretch [mean elevation (metres) or null,
+// moving seconds or null]. Null for a file without the distance to split.
+const SHAPE_BINS = 28;
+function gpx_shape(string $gpx): ?array {
+    [$dist, $times, $eles, $moved] = gpx_line($gpx);
+    $length = $dist ? end($dist) : 0;
+    if ($length < 100) {
+        return null;
+    }
+    $timed = count(array_filter($times, fn ($t) => $t !== null)) >= count($times) / 2;
+    $ele = array_fill(0, SHAPE_BINS, [0.0, 0]);
+    $secs = array_fill(0, SHAPE_BINS, 0);
+    foreach ($dist as $k => $d) {
+        $b = min(SHAPE_BINS - 1, (int) floor($d / $length * SHAPE_BINS));
+        if ($eles[$k] !== null) {
+            $ele[$b][0] += $eles[$k];
+            $ele[$b][1]++;
+        }
+        $secs[$b] += $moved[$k];
+    }
+    $bins = [];
+    for ($b = 0; $b < SHAPE_BINS; $b++) {
+        $bins[] = [
+            $ele[$b][1] ? round($ele[$b][0] / $ele[$b][1], 1) : null,
+            $timed && $secs[$b] > 0 ? (int) round($secs[$b]) : null,
+        ];
+    }
+    return $bins;
+}
+
+// Several activities' shapes at once (at most 24): { shapes: { id: bins or null } }.
+function track_shapes(int $userId, array $ids): array {
+    $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids)))), 0, 24);
+    $shapes = [];
+    if ($ids) {
+        $stmt = db()->prepare('SELECT id, gpx FROM tracks WHERE user_id = ? AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$userId, ...$ids]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $shapes[(int) $row['id']] = gpx_shape((string) $row['gpx']);
+        }
+    }
+    return ['shapes' => (object) $shapes];
+}
+
+// Returns [metrics, profile]. metrics: { moving, elapsed (seconds), climb
+// (metres), efforts: { "5000": seconds, ... } }, null where the file has no
+// data for it. Efforts are the fastest stretch of each EFFORTS distance, by
+// the clock, like Strava's. profile: [[km, metres], ...] or null.
+function gpx_metrics(string $gpx): array {
+    [$dist, $times, $eles, $moved] = gpx_line($gpx);
+    $moving = array_sum($moved);
 
     // Times: only if most points have one.
     $d = $t = [];
@@ -3537,7 +3593,7 @@ if (!empty($user['read_only'])) {
         send_json(['configured' => false, 'connected' => false, 'athlete' => null, 'autoImport' => false]);
     }
     $readable = !empty($user['view_link']) ? ['routes', 'starts', 'notes']
-        : ['', 'areas', 'way_names', 'achievements', 'routes', 'starts', 'notes', 'goals', 'track_profile', 'art_shapes'];
+        : ['', 'areas', 'way_names', 'achievements', 'routes', 'starts', 'notes', 'goals', 'track_profile', 'track_shapes', 'art_shapes'];
     if ($method !== 'GET' || !in_array($action, $readable, true) || isset($_GET['gpx'])) {
         fail('This is a view-only account', 403);
     }
@@ -3655,6 +3711,8 @@ if ($method === 'POST' && $action === 'invite') {
     send_json(backfill_metrics($userId));
 } elseif ($method === 'GET' && $action === 'track_profile' && $id) {
     send_json(track_profile($userId, $id));
+} elseif ($method === 'GET' && $action === 'track_shapes') {
+    send_json(track_shapes($userId, explode(',', (string) ($_GET['ids'] ?? ''))));
 } elseif ($method === 'GET' && $action === 'track_points' && $id) {
     send_json(track_points($userId, $id));
 } elseif ($method === 'POST' && $action === 'track_edit' && $id) {

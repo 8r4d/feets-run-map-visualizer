@@ -654,6 +654,14 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.equal(routes.panels, Math.min(6, routes.repeated), 'a panel per repeated route');
   if (!routes.repeated) assert.ok(routes.note, 'a note when nothing was repeated');
   await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'the new streets and the game, worked out' });
+  // Fingerprints: each month's longest outing, 28 bars each.
+  const prints = await page.eval(`(() => ({
+    months: fingerprintTracks(${year}).length,
+    cells: document.querySelectorAll('.review-print').length,
+    bars: [...document.querySelectorAll('.review-print svg')].map(s => s.querySelectorAll('.print-bar').length),
+  }))()`);
+  assert.ok(prints.months > 0 && prints.cells === prints.months, `a fingerprint a month (${prints.cells} of ${prints.months})`);
+  assert.ok(prints.bars.every(n => n === 28), `28 bars each: ${prints.bars}`);
   await snap('review');
   // The picture: a portrait PNG with something drawn in it.
   const size = await page.eval(`(() => { const c = reviewPicture(); return [c.width, c.height, c.toDataURL('image/png').length]; })()`);
@@ -666,6 +674,8 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
     await snap('review-ring');
     await page.eval(`document.querySelector('.review-routes').scrollIntoView()`);
     await snap('review-routes');
+    await page.eval(`document.querySelector('.review-prints').scrollIntoView()`);
+    await snap('review-prints');
     await page.eval(`document.getElementById('review-content').scrollTop = 99999`);
     await snap('review-end');
   }

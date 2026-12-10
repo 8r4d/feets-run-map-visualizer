@@ -319,6 +319,111 @@ function reviewRing(year) {
   return box;
 }
 
+// --- Fingerprints ---
+// Each month's longest outing of the main sport, as a small glyph of
+// SHAPE_BINS bars across it (api.php's track_shapes): a bar's height is the
+// elevation there above the run's lowest point, on one scale for all of them
+// so a hilly run stands taller than a flat one, and its colour is the pace
+// along that stretch, ranked against every stretch shown, slow (light) to
+// fast (strong). Shapes are fetched once each and kept.
+const shapeCache = new Map();  // track id -> bins or null
+
+function fingerprintTracks(year) {
+  const best = new Map();  // month -> longest
+  for (const e of loaded.values()) {
+    const x = e.track;
+    if (trackYear(x) !== year || !Sport.counts(x) || !x.distance) continue;
+    const m = new Date(x.time).getMonth();
+    if (!best.has(m) || x.distance > best.get(m).distance) best.set(m, x);
+  }
+  return [...best.entries()].sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+}
+
+async function reviewFingerprints(section, year, token) {
+  const tracks = fingerprintTracks(year);
+  if (!tracks.length) {
+    section.remove();
+    return;
+  }
+  const missing = tracks.filter(x => !shapeCache.has(x.id)).map(x => x.id);
+  if (missing.length) {
+    try {
+      const shapes = await Store.shapes(missing);
+      for (const id of missing) shapeCache.set(id, shapes[id] || null);
+    } catch {
+      if (token === reviewToken) section.remove();
+      return;
+    }
+  }
+  if (token !== reviewToken) return;
+  const shown = tracks.map(x => ({ track: x, bins: shapeCache.get(x.id) })).filter(f => f.bins);
+  if (!shown.length) {
+    section.remove();
+    return;
+  }
+
+  // One elevation scale for all; pace ranked over every stretch.
+  const rise = f => {
+    const e = f.bins.map(b => b[0]).filter(v => v !== null);
+    return e.length ? Math.max(...e) - Math.min(...e) : 0;
+  };
+  const tallest = Math.max(20, ...shown.map(rise));  // metres: under this, a run is drawn as flat as it is
+  const speeds = [];
+  for (const f of shown) {
+    const stretch = f.track.distance / f.bins.length;
+    f.speeds = f.bins.map(b => (b[1] ? stretch / b[1] : null));
+    for (const v of f.speeds) if (v) speeds.push(v);
+  }
+  speeds.sort((a, b) => a - b);
+  const rank = v => {
+    let lo = 0, hi = speeds.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (speeds[mid] < v) lo = mid + 1; else hi = mid;
+    }
+    return speeds.length > 1 ? lo / (speeds.length - 1) : 0.5;
+  };
+
+  const W = 56, H = 40, BAR = 1.4, FLOOR = 3;
+  const hint = t('Point at a fingerprint for its activity.');
+  const readout = reviewEl('small', 'review-readout', hint);
+  const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const grid = reviewEl('div', 'review-prints');
+  for (const f of shown) {
+    const e = f.bins.map(b => b[0]);
+    const known = e.filter(v => v !== null);
+    const low = known.length ? Math.min(...known) : 0;
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+    const step = W / f.bins.length;
+    f.bins.forEach((b, i) => {
+      // A stretch without an elevation takes its neighbour's.
+      const ele = e[i] ?? e[i - 1] ?? e[i + 1] ?? low;
+      const h = FLOOR + ((ele - low) / tallest) * (H - FLOOR - 1);
+      const bar = svgEl('rect', { x: (i * step + (step - BAR) / 2).toFixed(2), y: (H - h).toFixed(2), width: BAR, height: h.toFixed(2), rx: 0.6, class: 'print-bar' });
+      bar.style.fill = f.speeds[i] ? `color-mix(in srgb, var(--cal-4) ${Math.round(15 + rank(f.speeds[i]) * 85)}%, var(--cal-1))` : 'var(--border-strong)';
+      svg.append(bar);
+    });
+    const x = f.track;
+    const describe = [date(x.time), x.name, statKm(x.distance), speedText(x), x.metrics && x.metrics.climb ? climbText(x.metrics.climb) : null].filter(Boolean).join(' · ');
+    svg.setAttribute('aria-label', describe);
+    const cell = reviewEl('figure', 'review-print');
+    cell.tabIndex = 0;
+    cell.append(svg, reviewEl('figcaption', '', new Date(x.time).toLocaleDateString(undefined, { month: 'short' })));
+    const show = () => {
+      grid.querySelectorAll('.review-print.picked').forEach(el => el.classList.remove('picked'));
+      cell.classList.add('picked');
+      readout.textContent = describe;
+    };
+    cell.addEventListener('pointerenter', show);
+    cell.addEventListener('pointerdown', show);
+    cell.addEventListener('focus', show);
+    grid.append(cell);
+  }
+  section.replaceChildren(section.firstChild, grid,
+    reviewEl('p', 'review-note', t("Each month's longest outing: its shape is the hills, its colour the pace along the way.")),
+    readout);
+}
+
 // --- Routes you came back to ---
 // Constellations: the year's most repeated routes (routes.js), one small
 // panel each, every activity on it a star. Across is the date in the year,
@@ -647,6 +752,7 @@ async function renderReview(year) {
   const exploring = reviewSection(t('Exploring'), areas.length ? reviewEl('p', 'review-wait', t('Working out your new streets…'))
     : reviewEl('p', 'review-note', t('Add an area in Road Fill to see your new streets here.')));
   const game = reviewSection(t('The game'), reviewEl('p', 'review-wait', t('Counting…')));
+  const prints = reviewSection(t('Fingerprints'), reviewEl('p', 'review-wait', t('Drawing…')));
   if (readOnly()) game.remove();
 
   reviewContent.replaceChildren(
@@ -655,13 +761,15 @@ async function renderReview(year) {
     reviewSection(t('Month by month'), reviewMonths(run.months, year)),
     reviewSection(t('Around the year'), reviewRing(year)),
     reviewSection(t('Routes you came back to'), reviewRoutes(year)),
+    prints,
     reviewSection(t('Records'), records),
     exploring,
     game,
   );
   reviewContent.scrollTop = 0;
 
-  const [explored, played] = await Promise.all([areas.length ? reviewExploring(year, token) : null, reviewGame(year)]);
+  const [explored, played] = await Promise.all([areas.length ? reviewExploring(year, token) : null, reviewGame(year),
+    reviewFingerprints(prints, year, token)]);
   if (token !== reviewToken) return;
   reviewShown.exploring = explored;
   reviewShown.game = played;

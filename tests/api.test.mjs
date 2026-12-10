@@ -240,6 +240,19 @@ test('notes: dated entries on things, shared ones only where others can see the 
   assert.ok(!(await texts(client)).includes('Every spring'));
 });
 
+test("track shapes: 28 stretches of elevation and moving time, for fingerprints; only the owner's", async () => {
+  const a = await member(), b = await member();
+  const { body: { id } } = await a.client.call('add', trackBody(gpxText({ n: 60, step: 20, seconds: 6 })));
+  const { body: { shapes } } = await a.client.call('track_shapes', undefined, `&ids=${id},999999`);
+  const bins = shapes[id];
+  assert.equal(bins.length, 28);
+  const eles = bins.map(b => b[0]).filter(v => v !== null);
+  assert.ok(eles.length >= 20 && eles.every((v, i) => !i || v >= eles[i - 1]), `climbing all the way: ${eles}`);
+  assert.equal(bins.reduce((sum, b) => sum + (b[1] || 0), 0), 354, 'the moving time, shared out');
+  assert.equal(shapes[999999], undefined, 'no such track');
+  assert.deepEqual((await b.client.call('track_shapes', undefined, `&ids=${id}`)).body.shapes, {}, "not someone else's");
+});
+
 test('tracks: added with pace and climb, and only their owner sees them', async () => {
   const a = await member(), b = await member();
   const added = await a.client.call('add', trackBody(gpxText({ n: 60, step: 20, seconds: 6 })));

@@ -173,6 +173,8 @@ const Store = (() => {
     // Works out pace, time and elevation for some older tracks: { metrics: { id: metrics }, remaining }.
     trackMetrics: () => json('POST', '?action=track_metrics'),
     profile: async id => (await json('GET', `?action=track_profile&id=${id}`)).profile,  // [[km, metres]] or null
+    // Up to 24 activities' shapes, for fingerprints: { id: [[elevation, moving seconds], ...] or null }.
+    shapes: async ids => (await json('GET', `?action=track_shapes&ids=${ids.join(',')}`)).shapes,
     // Every point in the track's GPX: [[lat, lon, segment, time (Unix seconds, or null)]].
     trackPoints: async id => (await json('GET', `?action=track_points&id=${id}`)).points,
     // Takes points (indexes into trackPoints) out of the GPX; resolves to the track worked out again.

@@ -5,6 +5,16 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.38.0 — 2026-12-10
+
+- Year in review has *Fingerprints*: each month's longest outing as a small
+  glyph of 28 bars across it. The bars' heights are its hills (on one scale
+  for all of them, so a hilly run stands taller than a flat one) and their
+  colour is the pace along each stretch, slower (light) to faster (strong).
+  Point at one, or tap it, to see which activity it was.
+- api.php's `track_shapes` works the shapes out from the stored GPX files,
+  up to 24 at a time, with the same moving-time rules as the pace.
+
 ## 1.37.0 — 2026-12-10
 
 - Year in review has *Routes you came back to*: the year's most repeated
