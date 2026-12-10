@@ -361,48 +361,62 @@ function reviewRing(year) {
 }
 
 // --- Fingerprints ---
-// Each month's longest outing of the main sport, as a small glyph of
-// SHAPE_BINS bars across it (api.php's track_shapes): a bar's height is the
-// elevation there above the run's lowest point, on one scale for all of them
-// so a hilly run stands taller than a flat one, and its colour is the pace
-// along that stretch, ranked against every stretch shown, slow (light) to
-// fast (strong). Shapes are fetched once each and kept.
+// Up to FINGERPRINTS outings of the main sport (which ones: FINGERPRINT_PICKS,
+// remembered in this browser), each a small glyph of SHAPE_BINS bars across
+// it (api.php's track_shapes): a bar's height is the elevation there above
+// the run's lowest point, on one scale for all of them so a hilly run stands
+// taller than a flat one, and its colour is the pace along that stretch,
+// ranked against every stretch shown, slow (light) to fast (strong). Shapes
+// are fetched once each and kept. The page draws them as SVG, the picture
+// (drawPrints) on a canvas, both from fingerprintLayout().
+const FINGERPRINTS = 12;
 const shapeCache = new Map();  // track id -> bins or null
-
-function fingerprintTracks(year) {
-  const best = new Map();  // month -> longest
-  for (const e of loaded.values()) {
-    const x = e.track;
-    if (trackYear(x) !== year || !Sport.counts(x) || !x.distance) continue;
-    const m = new Date(x.time).getMonth();
-    if (!best.has(m) || x.distance > best.get(m).distance) best.set(m, x);
-  }
-  return [...best.entries()].sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+const FINGERPRINT_PICKS = {
+  monthly: () => t("Each month's longest"),
+  longest: () => t('The longest'),
+  fastest: () => t('The fastest'),
+  hilliest: () => t('The hilliest'),
+};
+function fingerprintPick() {
+  let pick = null;
+  try { pick = localStorage.getItem('feets-prints'); } catch {}
+  return FINGERPRINT_PICKS[pick] ? pick : 'monthly';
 }
 
-async function reviewFingerprints(section, year, token) {
-  const tracks = fingerprintTracks(year);
-  if (!tracks.length) {
-    section.remove();
-    return;
+// The outings to draw, oldest first.
+function fingerprintTracks(year, pick = fingerprintPick()) {
+  const all = [...loaded.values()].map(e => e.track)
+    .filter(x => trackYear(x) === year && Sport.counts(x) && x.distance);
+  let chosen;
+  if (pick === 'monthly') {
+    const best = new Map();  // month -> longest
+    for (const x of all) {
+      const m = new Date(x.time).getMonth();
+      if (!best.has(m) || x.distance > best.get(m).distance) best.set(m, x);
+    }
+    chosen = [...best.values()];
+  } else {
+    // Fastest: of outings of a kilometre or more, so a dash to the shop isn't it.
+    const score = {
+      longest: x => x.distance,
+      fastest: x => (x.distance >= 1000 ? trackSpeed(x) : null),
+      hilliest: x => (x.metrics && x.metrics.climb > 0 ? x.metrics.climb : null),
+    }[pick];
+    chosen = all.filter(x => score(x)).sort((a, b) => score(b) - score(a)).slice(0, FINGERPRINTS);
   }
+  return chosen.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+}
+
+// The glyphs for tracks, their shapes fetched first: [{ track, bars: [{
+// height (0-1, above the floor), pace (0-1, slow to fast, or null) }] }],
+// leaving out any without a shape. Rejects if the shapes can't be fetched.
+async function fingerprintLayout(tracks) {
   const missing = tracks.filter(x => !shapeCache.has(x.id)).map(x => x.id);
   if (missing.length) {
-    try {
-      const shapes = await Store.shapes(missing);
-      for (const id of missing) shapeCache.set(id, shapes[id] || null);
-    } catch {
-      if (token === reviewToken) section.remove();
-      return;
-    }
+    const shapes = await Store.shapes(missing);
+    for (const id of missing) shapeCache.set(id, shapes[id] || null);
   }
-  if (token !== reviewToken) return;
   const shown = tracks.map(x => ({ track: x, bins: shapeCache.get(x.id) })).filter(f => f.bins);
-  if (!shown.length) {
-    section.remove();
-    return;
-  }
-
   // One elevation scale for all; pace ranked over every stretch.
   const rise = f => {
     const e = f.bins.map(b => b[0]).filter(v => v !== null);
@@ -424,6 +438,50 @@ async function reviewFingerprints(section, year, token) {
     }
     return speeds.length > 1 ? lo / (speeds.length - 1) : 0.5;
   };
+  return shown.map(f => {
+    const e = f.bins.map(b => b[0]);
+    const known = e.filter(v => v !== null);
+    const low = known.length ? Math.min(...known) : 0;
+    return {
+      track: f.track,
+      // A stretch without an elevation takes its neighbour's.
+      bars: f.bins.map((b, i) => ({ height: ((e[i] ?? e[i - 1] ?? e[i + 1] ?? low) - low) / tallest, pace: f.speeds[i] ? rank(f.speeds[i]) : null })),
+    };
+  });
+}
+
+// A glyph's label: its month for each month's longest, otherwise its day.
+const fingerprintLabel = (x, pick) => new Date(x.time).toLocaleDateString(undefined,
+  pick === 'monthly' ? { month: 'short' } : { month: 'short', day: 'numeric' });
+
+async function reviewFingerprints(section, year, token) {
+  const pick = fingerprintPick();
+  // Which outings: a menu beside the heading, kept through redraws.
+  let picker = section.querySelector('.review-pick');
+  if (!picker) {
+    picker = reviewEl('select', 'review-pick');
+    picker.setAttribute('aria-label', t('Which outings'));
+    for (const [value, label] of Object.entries(FINGERPRINT_PICKS)) picker.append(new Option(label(), value));
+    picker.onchange = () => {
+      try { localStorage.setItem('feets-prints', picker.value); } catch {}
+      section.replaceChildren(section.firstChild, picker, reviewEl('p', 'review-wait', t('Drawing…')));
+      reviewFingerprints(section, year, reviewToken);
+    };
+  }
+  picker.value = pick;
+  const tracks = fingerprintTracks(year, pick);
+  if (!fingerprintTracks(year, 'monthly').length) {
+    section.remove();
+    return;
+  }
+  let shown;
+  try {
+    shown = await fingerprintLayout(tracks);
+  } catch {
+    if (token === reviewToken) section.remove();
+    return;
+  }
+  if (token !== reviewToken || fingerprintPick() !== pick) return;
 
   const W = 56, H = 40, BAR = 1.4, FLOOR = 3;
   const hint = t('Point at a fingerprint for its activity.');
@@ -432,17 +490,12 @@ async function reviewFingerprints(section, year, token) {
   const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const grid = reviewEl('div', 'review-prints');
   for (const f of shown) {
-    const e = f.bins.map(b => b[0]);
-    const known = e.filter(v => v !== null);
-    const low = known.length ? Math.min(...known) : 0;
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
-    const step = W / f.bins.length;
-    f.bins.forEach((b, i) => {
-      // A stretch without an elevation takes its neighbour's.
-      const ele = e[i] ?? e[i - 1] ?? e[i + 1] ?? low;
-      const h = FLOOR + ((ele - low) / tallest) * (H - FLOOR - 1);
+    const step = W / f.bars.length;
+    f.bars.forEach((b, i) => {
+      const h = FLOOR + b.height * (H - FLOOR - 1);
       const bar = svgEl('rect', { x: (i * step + (step - BAR) / 2).toFixed(2), y: (H - h).toFixed(2), width: BAR, height: h.toFixed(2), rx: 0.6, class: 'print-bar' });
-      bar.style.fill = f.speeds[i] ? `color-mix(in srgb, var(--cal-4) ${Math.round(15 + rank(f.speeds[i]) * 85)}%, var(--cal-1))` : 'var(--border-strong)';
+      bar.style.fill = b.pace !== null ? `color-mix(in srgb, var(--cal-4) ${Math.round(15 + b.pace * 85)}%, var(--cal-1))` : 'var(--border-strong)';
       svg.append(bar);
     });
     const x = f.track;
@@ -450,7 +503,7 @@ async function reviewFingerprints(section, year, token) {
     svg.setAttribute('aria-label', describe);
     const cell = reviewEl('figure', 'review-print');
     cell.tabIndex = 0;
-    cell.append(svg, reviewEl('figcaption', '', new Date(x.time).toLocaleDateString(undefined, { month: 'short' })));
+    cell.append(svg, reviewEl('figcaption', '', fingerprintLabel(x, pick)));
     const show = () => {
       grid.querySelectorAll('.review-print.picked').forEach(el => el.classList.remove('picked'));
       cell.classList.add('picked');
@@ -468,9 +521,42 @@ async function reviewFingerprints(section, year, token) {
     });
     grid.append(cell);
   }
-  section.replaceChildren(section.firstChild, grid,
-    reviewEl('p', 'review-note', t("Each month's longest outing: its shape is the hills, its colour the pace along the way.")),
-    readout);
+  section.replaceChildren(section.firstChild, picker,
+    shown.length ? grid : reviewEl('p', 'review-note', t('None of these this year.')),
+    reviewEl('p', 'review-note', t('Each is an outing: its shape is the hills, its colour the pace along the way.')),
+    shown.length ? readout : '');
+}
+
+// Fingerprints on a canvas, for the picture: up to 12 in a grid filling the
+// box { x, y, w, h }, labelled, in the picture's orange (pace from dim to bright).
+function drawPrints(ctx, shown, box, pick) {
+  const cols = 4, rows = Math.max(1, Math.ceil(shown.length / cols));
+  const cellW = box.w / cols, cellH = box.h / Math.max(3, rows);
+  const glyphW = cellW * 0.84, glyphH = cellH * 0.62;
+  const font = px => `500 ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  shown.forEach((f, n) => {
+    const x0 = box.x + (n % cols) * cellW + (cellW - glyphW) / 2;
+    const base = box.y + Math.floor(n / cols) * cellH + glyphH + cellH * 0.08;
+    const step = glyphW / f.bars.length, bar = step * 0.62;
+    f.bars.forEach((b, i) => {
+      const h = glyphH * (0.06 + b.height * 0.94);
+      if (b.pace === null) ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      else {
+        const dim = [110, 70, 30], bright = [255, 214, 150];
+        ctx.fillStyle = `rgb(${dim.map((d, k) => Math.round(d + (bright[k] - d) * b.pace)).join(', ')})`;
+      }
+      ctx.beginPath();
+      ctx.roundRect(x0 + i * step + (step - bar) / 2, base - h, bar, h, bar / 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.font = font(Math.round(cellH * 0.1));
+    ctx.fillText(fingerprintLabel(f.track, pick), x0 + glyphW / 2, base + cellH * 0.16);
+  });
+  ctx.restore();
 }
 
 // --- Routes you came back to ---
@@ -848,10 +934,61 @@ async function renderReview(year) {
 }
 
 // --- The picture ---
-// A portrait PNG: the year's lines, the year, and its biggest numbers. Always
-// dark, whatever the page's theme, so it looks the same wherever it goes.
-function reviewPicture() {
-  const { year, run, exploring, game } = reviewShown;
+// A portrait PNG of the year, of one of PICTURE_KINDS (picked beside Save
+// image, remembered in this browser): its lines and ring, the ring alone, or
+// its fingerprints, each with the year and its biggest numbers. Always dark,
+// whatever the page's theme, so it looks the same wherever it goes.
+const PICTURE_KINDS = {
+  map: () => t('Map and ring'),
+  ring: () => t('Ring'),
+  prints: () => t('Fingerprints'),
+};
+const reviewPictureKind = document.getElementById('review-picture');
+for (const [value, label] of Object.entries(PICTURE_KINDS)) reviewPictureKind.append(new Option(label(), value));
+try { if (PICTURE_KINDS[localStorage.getItem('feets-picture')]) reviewPictureKind.value = localStorage.getItem('feets-picture'); } catch {}
+reviewPictureKind.onchange = () => {
+  try { localStorage.setItem('feets-picture', reviewPictureKind.value); } catch {}
+};
+
+const pictureFont = (size, weight = 600) => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+
+// The year's biggest numbers, as [[value, label], ...].
+function pictureNumbers() {
+  const { run, exploring, game } = reviewShown;
+  const s = run.stats;
+  return [
+    [statKm(s.metres), t('distance')],
+    [s.count.toLocaleString(), tn('activity', 'activities', s.count)],
+    exploring && exploring.metres ? [statKm(exploring.metres), t('of new street')] : [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
+    game && game.xp && game.xp.gained ? [`+${game.xp.gained.toLocaleString()}`, t('XP earned')] : s.climb ? [Units.height(s.climb.metres), t('climbed')] : null,
+  ].filter(Boolean);
+}
+
+// Under a picture's art, from `top` down: the year, "in feets" beside it,
+// and the numbers two by two.
+function drawYearBlock(ctx, year, top) {
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = pictureFont(96, 800);
+  ctx.fillText(String(year), 72, top + 90);
+  const yearWidth = ctx.measureText(String(year)).width;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.font = pictureFont(36, 500);
+  ctx.fillText(t('in feets'), 72 + yearWidth + 24, top + 90);
+  pictureNumbers().forEach(([value, label], i) => {
+    const x = 72 + (i % 2) * 480, y = top + 180 + Math.floor(i / 2) * 110;
+    ctx.fillStyle = '#ffb347';
+    ctx.font = pictureFont(56, 800);
+    ctx.fillText(value, x, y);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.font = pictureFont(28, 500);
+    ctx.fillText(label, x, y + 38);
+  });
+}
+
+async function reviewPicture(kind = reviewPictureKind.value) {
+  const { year, run } = reviewShown;
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1350;
@@ -861,58 +998,65 @@ function reviewPicture() {
   sky.addColorStop(1, '#0b0c10');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const art = document.createElement('canvas');
-  art.width = 1080;
-  art.height = 760;
-  drawYearLines(art, run.tracks, { pad: 60, width: 2.4 });
-  ctx.drawImage(art, 0, 40);
-
-  const font = (size, weight = 600) => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  // Bottom right: the year round its ring. Bottom left: the year and its
-  // biggest numbers, one above the other.
   const ring = ringLayout(year);
-  if (ring) drawRing(ctx, ring, 540, 800, 520);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = font(96, 800);
-  ctx.fillText(String(year), 72, 900);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-  ctx.font = font(36, 500);
-  ctx.fillText(t('in feets'), 72, 950);
 
-  const s = run.stats;
-  const numbers = [
-    [statKm(s.metres), t('distance')],
-    [s.count.toLocaleString(), tn('activity', 'activities', s.count)],
-    exploring && exploring.metres ? [statKm(exploring.metres), t('of new street')] : [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
-    game && game.xp && game.xp.gained ? [`+${game.xp.gained.toLocaleString()}`, t('XP earned')] : s.climb ? [Units.height(s.climb.metres), t('climbed')] : null,
-  ].filter(Boolean);
-  numbers.forEach(([value, label], i) => {
-    const y = 1040 + i * 74;
-    ctx.fillStyle = '#ffb347';
-    ctx.font = font(48, 800);
-    ctx.fillText(value, 72, y);
-    const width = ctx.measureText(value).width;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.font = font(26, 500);
-    ctx.fillText(label, 72 + width + 14, y);
-  });
+  if (kind === 'ring' && ring) {
+    drawRing(ctx, ring, 90, 30, 900);
+    drawYearBlock(ctx, year, 930);
+  } else if (kind === 'prints') {
+    const pick = fingerprintPick();
+    let shown = [];
+    try { shown = await fingerprintLayout(fingerprintTracks(year, pick)); } catch {}
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.font = pictureFont(32, 600);
+    ctx.textAlign = 'left';
+    ctx.fillText(FINGERPRINT_PICKS[pick](), 72, 96);
+    drawPrints(ctx, shown, { x: 52, y: 140, w: 976, h: 780 }, pick);
+    drawYearBlock(ctx, year, 930);
+  } else {
+    // The lines filling the top; the ring bottom right; the year and its
+    // numbers, one above the other, bottom left.
+    const art = document.createElement('canvas');
+    art.width = 1080;
+    art.height = 760;
+    drawYearLines(art, run.tracks, { pad: 60, width: 2.4 });
+    ctx.drawImage(art, 0, 40);
+    if (ring) drawRing(ctx, ring, 540, 800, 520);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = pictureFont(96, 800);
+    ctx.fillText(String(year), 72, 900);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.font = pictureFont(36, 500);
+    ctx.fillText(t('in feets'), 72, 950);
+    pictureNumbers().forEach(([value, label], i) => {
+      const y = 1040 + i * 74;
+      ctx.fillStyle = '#ffb347';
+      ctx.font = pictureFont(48, 800);
+      ctx.fillText(value, 72, y);
+      const width = ctx.measureText(value).width;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.font = pictureFont(26, 500);
+      ctx.fillText(label, 72 + width + 14, y);
+    });
+  }
   // The site's own name, from feets-config.php (see app-start.js), when it has one.
   if (document.title && document.title !== 'feets') {
+    ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-    ctx.font = font(26, 500);
-    ctx.fillText(document.title, 72, 1300);
+    ctx.font = pictureFont(26, 500);
+    ctx.fillText(document.title, 1008, 1320);
   }
   return canvas;
 }
 
 document.getElementById('review-image').onclick = async () => {
   if (!reviewShown) return;
-  const blob = await new Promise(resolve => reviewPicture().toBlob(resolve, 'image/png'));
+  const canvas = await reviewPicture();
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return;
-  const file = new File([blob], `feets-${reviewShown.year}.png`, { type: 'image/png' });
+  const file = new File([blob], `feets-${reviewShown.year}-${reviewPictureKind.value}.png`, { type: 'image/png' });
   // Phones: the share sheet. Elsewhere, a download.
   if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
     try {

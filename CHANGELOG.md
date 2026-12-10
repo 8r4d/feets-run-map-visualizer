@@ -5,6 +5,16 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.40.0 — 2026-12-10
+
+- Year in review's *Save image* has a choice of picture, beside it: *Map
+  and ring* (as before), the *Ring* on its own, or the year's
+  *Fingerprints*, each with the year and its biggest numbers. The choice is
+  remembered in this browser.
+- Fingerprints can show each month's longest outing (as before), or the
+  year's twelve longest, fastest (of a kilometre or more) or hilliest: pick
+  under the heading. That's remembered too, and the picture follows it.
+
 ## 1.39.1 — 2026-12-10
 
 - Year in review's ring and constellations take the keyboard: Tab to one,

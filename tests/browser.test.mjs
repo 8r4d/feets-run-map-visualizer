@@ -686,11 +686,30 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.ok(prints.bars.every(n => n === 28), `28 bars each: ${prints.bars}`);
   await snap('review');
   // The picture: a portrait PNG with something drawn in it.
-  const size = await page.eval(`(() => { const c = reviewPicture(); return [c.width, c.height, c.toDataURL('image/png').length]; })()`);
+  const size = await page.eval(`reviewPicture('map').then(c => [c.width, c.height, c.toDataURL('image/png').length])`);
   assert.deepEqual(size.slice(0, 2), [1080, 1350]);
   assert.ok(size[2] > 20000, `an image with lines and numbers (${size[2]} bytes)`);
+  // The other pictures: the ring alone, and the fingerprints, each its own image.
+  const kinds = await page.eval(`Promise.all(['map', 'ring', 'prints'].map(k => reviewPicture(k).then(c => c.toDataURL('image/png'))))`);
+  assert.equal(new Set(kinds).size, 3, 'three different pictures');
+  assert.deepEqual(await page.eval(`[...document.getElementById('review-picture').options].map(o => o.value)`), ['map', 'ring', 'prints']);
   if (process.env.FEETS_SCREENSHOTS) {
-    const png = await page.eval(`reviewPicture().toDataURL('image/png')`);
+    for (const [i, k] of ['ring', 'prints'].entries()) {
+      fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, `review-picture-${k}.png`), Buffer.from(kinds[i + 1].split(',')[1], 'base64'));
+    }
+  }
+  // Which outings get fingerprints: each choice redraws them, and is remembered.
+  for (const pick of ['longest', 'fastest', 'hilliest', 'monthly']) {
+    await page.eval(`(() => { const s = document.querySelector('.review-pick'); s.value = '${pick}'; s.onchange(); })()`);
+    await page.waitFor(`!document.querySelector('.review-section .review-wait')`, { what: `the ${pick} fingerprints` });
+    const drawn = await page.eval(`({ cells: document.querySelectorAll('.review-print').length,
+      expected: fingerprintTracks(${year}, '${pick}').filter(x => shapeCache.get(x.id)).length,
+      saved: localStorage.getItem('feets-prints') })`);
+    assert.equal(drawn.cells, drawn.expected, `${pick}: a fingerprint each`);
+    assert.equal(drawn.saved, pick, 'remembered');
+  }
+  if (process.env.FEETS_SCREENSHOTS) {
+    const png = await page.eval(`reviewPicture('map').then(c => c.toDataURL('image/png'))`);
     fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, 'review-picture.png'), Buffer.from(png.split(',')[1], 'base64'));
     await page.eval(`document.querySelector('.review-ring').scrollIntoView()`);
     await snap('review-ring');

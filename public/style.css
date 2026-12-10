@@ -4182,8 +4182,10 @@ body.race-page {
 
 .review-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 #review-content {
@@ -4390,6 +4392,11 @@ body.race-page {
 }
 
 /* Fingerprints (reviewFingerprints): six across, even on a phone. */
+.review-pick {
+  margin: -4px 0 10px;
+  font-size: 13px;
+}
+
 .review-prints {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
