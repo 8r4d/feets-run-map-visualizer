@@ -974,6 +974,8 @@ I18n.add('fr', {
   'Month by month': "Mois par mois",
   "Around the year": "Au fil de l'année",
   "Routes you came back to": "Les parcours où vous êtes revenu",
+  "The arrow keys step through them.": "Les flèches du clavier les parcourent une à une.",
+  "Finding your routes…": "Recherche de vos parcours…",
   "Route": "Parcours",
   "Outing": "Sortie",
   "Pace rank": "Rang à l'allure",

@@ -948,6 +948,8 @@ I18n.add('ja', {
   'Month by month': '月ごと',
   "Around the year": "1年をぐるりと",
   "Routes you came back to": "何度も走ったルート",
+  "The arrow keys step through them.": "矢印キーで1つずつ移動できます。",
+  "Finding your routes…": "ルートを探しています…",
   "Route": "ルート",
   "Outing": "回数",
   "Pace rank": "ペース順位",

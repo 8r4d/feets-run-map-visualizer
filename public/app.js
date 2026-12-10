@@ -815,16 +815,6 @@ function trackPopup(track, latlng) {
       fact(t('Best'), efforts.join(' · '));
     }
   }
-  // Its route, if it's been this way before or since (app-tools.js).
-  const standing = routeStanding(track);
-  if (standing) {
-    fact(t('Route'), standing.name);
-    fact(t('Outing'), t('{n} of {total}', { n: standing.outing, total: standing.total }));
-    if (standing.rank) {
-      fact(isRide(track) ? t('Speed rank') : t('Pace rank'),
-        [t('#{rank} of {total}', { rank: standing.rank, total: standing.timed }), standing.versus].join(' · '));
-    }
-  }
   box.append(title, sub, facts);
   const note = document.createElement('small');
   if (!m) note.textContent = t('Pace and elevation are still being worked out.');
@@ -842,8 +832,24 @@ function trackPopup(track, latlng) {
       if (popup.isOpen()) popup.update();  // it's taller now: re-pan so it all shows
     });
   }
-  box.append(notesButton(trackNoteInfo(track)));
-  if (standing) {
+  // Its route, if it's been this way before or since (app-tools.js): straight
+  // away when the routes are worked out, otherwise once they are.
+  const onRoute = document.createElement('div');
+  onRoute.className = 'track-route';
+  const showStanding = () => {
+    const standing = routeStanding(track);
+    if (!standing) return;
+    const rows = document.createElement('dl');
+    const row = (label, value) => {
+      rows.append(Object.assign(document.createElement('dt'), { textContent: label }),
+        Object.assign(document.createElement('dd'), { textContent: value }));
+    };
+    row(t('Route'), standing.name);
+    row(t('Outing'), t('{n} of {total}', { n: standing.outing, total: standing.total }));
+    if (standing.rank) {
+      row(isRide(track) ? t('Speed rank') : t('Pace rank'),
+        [t('#{rank} of {total}', { rank: standing.rank, total: standing.timed }), standing.versus].join(' · '));
+    }
     const all = document.createElement('button');
     all.className = 'link-button';
     all.type = 'button';
@@ -852,8 +858,18 @@ function trackPopup(track, latlng) {
       map.closePopup(popup);
       showRoute(standing.route);
     };
-    box.append(all);
+    onRoute.replaceChildren(rows, all);
+  };
+  box.append(onRoute);
+  if (freshRoutes()) showStanding();
+  else {
+    matchRoutes().then(() => {
+      if (!popup.isOpen() || !onRoute.isConnected) return;
+      showStanding();
+      popup.update();
+    }).catch(() => {});
   }
+  box.append(notesButton(trackNoteInfo(track)));
   const toRoute = document.createElement('button');
   toRoute.className = 'link-button';
   toRoute.type = 'button';

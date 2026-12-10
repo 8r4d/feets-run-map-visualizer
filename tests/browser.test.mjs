@@ -644,9 +644,31 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.equal(ring.years.at(-1), year, 'the year shown is the outer ring');
   assert.ok(ring.bars > 0 && ring.bars === ring.expected, `a bar per activity (${ring.bars} of ${ring.expected})`);
   assert.match(ring.readout, /\d/, `pointing at a bar names its activity: ${ring.readout}`);
+  // And the keys: focusing picks the year's latest, left goes back a day with an activity.
+  const keys = await page.eval(`(() => {
+    const svg = document.querySelector('.review-ring svg');
+    const readout = document.querySelector('.review-ring .review-readout');
+    svg.blur();
+    svg.focus();
+    const first = readout.textContent;
+    svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    const back = readout.textContent;
+    svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    const end = readout.textContent;
+    svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    const past = readout.textContent;
+    const latest = [...loaded.values()].map(e => e.track).filter(x => x.distance > 0).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+    return { first, back, end, past, latest: latest.name, live: readout.getAttribute('aria-live'), tab: svg.tabIndex };
+  })()`);
+  assert.equal(keys.tab, 0, 'the ring takes focus');
+  assert.notEqual(keys.first, keys.back, `left steps back: ${keys.first} / ${keys.back}`);
+  assert.ok(keys.end.includes(keys.latest), `End: the latest (${keys.end})`);
+  assert.equal(keys.past, keys.end, 'and no further');
+  assert.equal(keys.live, 'polite', 'read out as it changes');
   // Routes you came back to: a constellation per route done three times that year, or a note.
+  await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'the routes, matched' });
   const routes = await page.eval(`(() => {
-    const { routes } = allRoutes();
+    const { routes } = freshRoutes();
     const repeated = routes.filter(r => r.tracks.filter(x => trackYear(x) === ${year}).length >= 3).length;
     return { repeated, panels: document.querySelectorAll('.review-route').length,
       note: Boolean(document.querySelector('.review-routes > .review-note')) };
@@ -696,10 +718,12 @@ test('routes: an activity done again says where it stands on its route, and show
     const again = { ...real, id: -1, name: 'Again', time: new Date(Date.parse(real.time) + 864e5).toISOString(),
       metrics: { ...real.metrics, moving: Math.round(real.metrics.moving * 0.9) } };
     loaded.set(-1, { track: again });
+    return matchRoutes().then(() => {
     const s = routeStanding(again);
     trackPopup(again, again.segments[0][0]);
     return { outing: s.outing, total: s.total, rank: s.rank, versus: s.versus,
       popupText: document.querySelector('.track-popup').textContent };
+    });
   })()`);
   await snap('route-popup');
   result.shown = await page.eval(`(() => {

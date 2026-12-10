@@ -56,18 +56,15 @@ const Routes = (() => {
     return hits / (a.size + b.size);
   }
 
-  // tracks: [{ id, time, segments, sport }]. kind(track): what must match
-  // too (e.g. ride or not). Returns { routes: [{ id, tracks (oldest first) }],
-  // of: Map track id -> route id }. Tracks with no time go last; tracks with
-  // too small a footprint get no route.
-  function match(tracks, kind = () => '') {
-    const sorted = [...tracks].sort((a, b) => (a.time ? Date.parse(a.time) : Infinity) - (b.time ? Date.parse(b.time) : Infinity));
+  // Matching, one track at a time: add(track) each, oldest first, then
+  // result(). Shared by match() and matchInSteps().
+  function matcher(kind) {
     const routes = [];
     const of = new Map();
     const byCell = new Map();  // cell -> routes whose first footprint has it, to find candidates fast
-    for (const track of sorted) {
+    function add(track) {
       const cells = footprint(track.segments || []);
-      if (cells.size < MIN_CELLS) continue;
+      if (cells.size < MIN_CELLS) return;
       const k = kind(track);
       // Only routes sharing a square can match; of those, the best overlap.
       const candidates = new Set();
@@ -92,8 +89,39 @@ const Routes = (() => {
       best.tracks.push(track);
       of.set(track.id, best.id);
     }
-    return { routes: routes.map(r => ({ id: r.id, tracks: r.tracks })), of };
+    const result = () => ({ routes: routes.map(r => ({ id: r.id, tracks: r.tracks })), of });
+    return { add, result };
   }
 
-  return { match, footprint, overlap, CELL, SAME };
+  const oldestFirst = tracks => [...tracks].sort((a, b) => (a.time ? Date.parse(a.time) : Infinity) - (b.time ? Date.parse(b.time) : Infinity));
+
+  // tracks: [{ id, time, segments, sport }]. kind(track): what must match
+  // too (e.g. ride or not). Returns { routes: [{ id, tracks (oldest first) }],
+  // of: Map track id -> route id }. Tracks with no time go last; tracks with
+  // too small a footprint get no route.
+  function match(tracks, kind = () => '') {
+    const m = matcher(kind);
+    for (const track of oldestFirst(tracks)) m.add(track);
+    return m.result();
+  }
+
+  // match(), a slice at a time: after each SLICE milliseconds it waits for the
+  // page to have a turn, so thousands of activities never freeze it.
+  // Resolves to match()'s result, or null if stopped() says to give up.
+  const SLICE = 12;
+  async function matchInSteps(tracks, kind = () => '', stopped = () => false) {
+    const m = matcher(kind);
+    let until = performance.now() + SLICE;
+    for (const track of oldestFirst(tracks)) {
+      if (performance.now() > until) {
+        await new Promise(resolve => setTimeout(resolve));
+        if (stopped()) return null;
+        until = performance.now() + SLICE;
+      }
+      m.add(track);
+    }
+    return m.result();
+  }
+
+  return { match, matchInSteps, footprint, overlap, CELL, SAME };
 })();

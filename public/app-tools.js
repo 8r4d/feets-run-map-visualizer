@@ -1012,28 +1012,47 @@ function stopSegmentPick() {
 // --- Routes ---
 // Activities that went the same way (routes.js), for Year in review's
 // constellations and an activity's popup. Matching runs over every activity,
-// once each time they change.
+// a slice at a time so the page keeps going, once each time they change:
+// matchRoutes() starts it (or joins the one under way), freshRoutes() is the
+// result if it's up to date.
 let routeCache = null;  // { key, match, byId, everyName }
+let routeWork = null;   // { key, promise }: matching under way
 let routeShown = null;  // { layer, control }: a route's activities on the map
 
-function allRoutes() {
-  const tracks = [...loaded.values()].map(e => e.track).filter(x => x.segments && x.segments.length);
-  const key = tracks.map(x => x.id).join(',');
-  if (!routeCache || routeCache.key !== key) {
+const routeTracks = () => [...loaded.values()].map(e => e.track).filter(x => x.segments && x.segments.length);
+const routeKey = tracks => tracks.map(x => x.id).join(',');
+
+function freshRoutes() {
+  return routeCache && routeCache.key === routeKey(routeTracks()) ? routeCache.match : null;
+}
+
+async function matchRoutes() {
+  const tracks = routeTracks();
+  const key = routeKey(tracks);
+  if (routeCache && routeCache.key === key) return routeCache.match;
+  if (routeWork && routeWork.key === key) return routeWork.promise;
+  const work = { key };
+  work.promise = (async () => {
     // routes.js is a file of its own: without it (not uploaded, say), no routes.
     const match = typeof Routes === 'undefined' ? { routes: [], of: new Map() }
-      : Routes.match(tracks, x => (isRide(x) ? 'ride' : 'other'));
+      : await Routes.matchInSteps(tracks, x => (isRide(x) ? 'ride' : 'other'), () => routeWork !== work);
+    if (!match) return matchRoutes();  // the activities changed meanwhile: match the new ones
     const everyName = new Map();
     for (const x of tracks) if (x.name) everyName.set(x.name, (everyName.get(x.name) || 0) + 1);
     routeCache = { key, match, byId: new Map(match.routes.map(r => [r.id, r])), everyName };
-  }
-  return routeCache.match;
+    if (routeWork === work) routeWork = null;
+    return match;
+  })();
+  routeWork = work;
+  return work.promise;
 }
 
-// The route an activity is on, if it's been that way more than once.
+// The route an activity is on, if it's been that way more than once (and
+// the routes are worked out: see matchRoutes).
 function routeOf(track) {
-  const { of } = allRoutes();
-  const route = of.has(track.id) ? routeCache.byId.get(of.get(track.id)) : null;
+  const match = freshRoutes();
+  if (!match) return null;
+  const route = match.of.has(track.id) ? routeCache.byId.get(match.of.get(track.id)) : null;
   return route && route.tracks.length > 1 ? route : null;
 }
 
@@ -1049,7 +1068,6 @@ const trackSpeed = x => (x.metrics && x.metrics.moving && x.distance ? x.distanc
 // distance and whether it comes back to its start.
 const STRAVA_NAME = /^(Morning|Afternoon|Evening|Lunch|Night) [A-Z][\w ]*$/;
 function routeName(route) {
-  allRoutes();
   const { tracks } = route;
   const names = new Map();
   for (const x of tracks) if (x.name && !STRAVA_NAME.test(x.name)) names.set(x.name, (names.get(x.name) || 0) + 1);
@@ -1065,7 +1083,8 @@ function routeName(route) {
 
 // Where an activity stands on its route: { route, name, outing (1 = the
 // first time), total, rank (1 = fastest, of `timed`), timed, versus (text:
-// against the median of the others) }, or null if it's not on one.
+// against the median of the others) }, or null if it's not on one (or the
+// routes aren't worked out yet).
 function routeStanding(track) {
   const route = routeOf(track);
   if (!route) return null;

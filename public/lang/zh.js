@@ -948,6 +948,8 @@ I18n.add('zh', {
   'Month by month': '按月',
   "Around the year": "全年一圈",
   "Routes you came back to": "反复跑的路线",
+  "The arrow keys step through them.": "可用方向键逐个查看。",
+  "Finding your routes…": "正在查找你的路线…",
   "Route": "路线",
   "Outing": "次数",
   "Pace rank": "配速排名",

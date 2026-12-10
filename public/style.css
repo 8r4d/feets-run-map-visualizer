@@ -2888,6 +2888,14 @@ body {
   margin: 4px 0 0;
 }
 
+.track-route:empty {
+  display: none;
+}
+
+.track-route .link-button {
+  padding: 0;
+}
+
 .track-popup dt {
   color: var(--muted);
 }
@@ -4371,6 +4379,14 @@ body.race-page {
 .review-ring .review-readout {
   margin-top: 6px;
   text-align: center;
+}
+
+/* The review's charts take the arrow keys (chartKeys): show where focus is. */
+.review-ring svg:focus-visible,
+.review-route svg:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Fingerprints (reviewFingerprints): six across, even on a phone. */

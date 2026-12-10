@@ -201,6 +201,26 @@ const svgEl = (tag, attrs = {}) => {
   return el;
 };
 
+// Arrow keys through a chart's marks (0 .. count - 1, in date order), for
+// keyboards: left and right one at a time, Page Up and Down ten, Home and End
+// the ends, and up and down through jump(at, +1 or -1) where a chart has
+// another way to go. Focusing it picks `start`. Returns sync(i), to carry on
+// from what the pointer picked.
+function chartKeys(el, count, select, { start = count - 1, jump = null } = {}) {
+  let at = null;
+  el.tabIndex = 0;
+  el.addEventListener('focus', () => { if (at === null) select(at = start); });
+  el.addEventListener('keydown', e => {
+    const from = at ?? start;
+    let next = { ArrowRight: from + 1, ArrowLeft: from - 1, PageDown: from + 10, PageUp: from - 10, Home: 0, End: count - 1 }[e.key];
+    if (next === undefined && jump && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) next = jump(from, e.key === 'ArrowUp' ? 1 : -1);
+    if (next === undefined) return;
+    e.preventDefault();
+    select(at = Math.max(0, Math.min(count - 1, next)));
+  });
+  return i => { at = i; };
+}
+
 // Where everything in the ring goes, in a SIZE-square box, for the page
 // (reviewRing, as SVG) and the picture (drawRing): null without activities.
 function ringLayout(year) {
@@ -281,8 +301,36 @@ function reviewRing(year) {
   const describe = t => [date(t.time), t.name, statKm(t.distance), speedText(t)].filter(Boolean).join(' · ');
   const hint = t('Point at a bar for its activity.');
   const readout = reviewEl('small', 'review-readout', hint);
+  readout.setAttribute('aria-live', 'polite');
   svg.setAttribute('aria-label', t('Every activity from {from} to {to} around the year, one ring a year, the earliest inside.',
-    { from: years[0], to: years.at(-1) }));
+    { from: years[0], to: years.at(-1) }) + ' ' + t('The arrow keys step through them.'));
+
+  const show = b => {
+    if (!b) {
+      mark.setAttribute('visibility', 'hidden');
+      readout.textContent = hint;
+      return;
+    }
+    const { from: [x1, y1], to: [x2, y2] } = b;
+    for (const [k, v] of Object.entries({ x1, y1, x2, y2 })) mark.setAttribute(k, fixed(v));
+    mark.setAttribute('visibility', 'visible');
+    readout.textContent = describe(b.t);
+  };
+  // Keys: left and right by date, up and down to the nearest day a ring out or in.
+  const order = [...bars].sort((a, b) => Date.parse(a.t.time) - Date.parse(b.t.time));
+  const shownYear = order.filter(b => trackYear(b.t) === year);
+  const sync = chartKeys(svg, order.length, i => show(order[i]), {
+    start: order.indexOf(shownYear.at(-1) || order.at(-1)),
+    jump: (i, dir) => {
+      const from = order[i];
+      let best = null;
+      for (const b of order) {
+        if (b.ring !== from.ring + dir) continue;
+        if (!best || Math.abs(b.deg - from.deg) < Math.abs(best.deg - from.deg)) best = b;
+      }
+      return best ? order.indexOf(best) : i;
+    },
+  });
 
   // The bar nearest the pointer: its ring from the distance out, its day
   // from the angle, within a few days.
@@ -299,15 +347,8 @@ function reviewRing(year) {
       const off = Math.abs(b.deg - deg);
       if (off < 4 && (!best || off < best.off || (off === best.off && b.t.distance > best.b.t.distance))) best = { b, off };
     }
-    if (!best) {
-      mark.setAttribute('visibility', 'hidden');
-      readout.textContent = hint;
-      return;
-    }
-    const { from: [x1, y1], to: [x2, y2] } = best.b;
-    for (const [k, v] of Object.entries({ x1, y1, x2, y2 })) mark.setAttribute(k, fixed(v));
-    mark.setAttribute('visibility', 'visible');
-    readout.textContent = describe(best.b.t);
+    show(best && best.b);
+    if (best) sync(order.indexOf(best.b));
   }
   svg.addEventListener('pointermove', pick);
   svg.addEventListener('pointerdown', pick);
@@ -387,6 +428,7 @@ async function reviewFingerprints(section, year, token) {
   const W = 56, H = 40, BAR = 1.4, FLOOR = 3;
   const hint = t('Point at a fingerprint for its activity.');
   const readout = reviewEl('small', 'review-readout', hint);
+  readout.setAttribute('aria-live', 'polite');
   const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const grid = reviewEl('div', 'review-prints');
   for (const f of shown) {
@@ -417,6 +459,13 @@ async function reviewFingerprints(section, year, token) {
     cell.addEventListener('pointerenter', show);
     cell.addEventListener('pointerdown', show);
     cell.addEventListener('focus', show);
+    cell.addEventListener('keydown', e => {
+      const next = { ArrowRight: cell.nextElementSibling, ArrowLeft: cell.previousElementSibling,
+        Home: grid.firstElementChild, End: grid.lastElementChild }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      if (next) next.focus();
+    });
     grid.append(cell);
   }
   section.replaceChildren(section.firstChild, grid,
@@ -432,9 +481,18 @@ async function reviewFingerprints(section, year, token) {
 // every activity, not just the year's, so a route is the same one every year.
 const ROUTE_PANELS = 6;
 const ROUTE_MIN = 3;  // times in the year before a route is drawn
-function reviewRoutes(year) {
+async function reviewRoutes(section, year, token) {
   const box = reviewEl('div', 'review-routes');
-  const { routes } = allRoutes();
+  let match;
+  try {
+    match = await matchRoutes();
+  } catch {
+    if (token === reviewToken) section.remove();
+    return;
+  }
+  if (token !== reviewToken) return;
+  section.replaceChildren(section.firstChild, box);
+  const { routes } = match;
   const shown = routes
     .map(route => ({ route, tracks: route.tracks.filter(x => trackYear(x) === year) }))
     .filter(x => x.tracks.length >= ROUTE_MIN)
@@ -442,11 +500,12 @@ function reviewRoutes(year) {
     .slice(0, ROUTE_PANELS);
   if (!shown.length) {
     box.append(reviewEl('p', 'review-note', t('Go the same way three times in a year to see it here.')));
-    return box;
+    return;
   }
 
   const hint = t('Point at a star for its activity.');
   const readout = reviewEl('small', 'review-readout', hint);
+  readout.setAttribute('aria-live', 'polite');
   const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const describe = x => [date(x.time), x.name, statKm(x.distance), speedText(x)].filter(Boolean).join(' · ');
   const W = 200, H = 120, PAD = 12;
@@ -491,6 +550,16 @@ function reviewRoutes(year) {
     }
     const mark = svgEl('circle', { class: 'route-mark', r: 6, visibility: 'hidden' });
     svg.append(mark);
+    const showStar = s => {
+      mark.setAttribute('visibility', s ? 'visible' : 'hidden');
+      if (s) {
+        mark.setAttribute('cx', s.x.toFixed(1));
+        mark.setAttribute('cy', s.y.toFixed(1));
+      }
+      readout.textContent = s ? describe(s.track) : hint;
+    };
+    // The stars are in date order already: the keys go through them that way.
+    const sync = chartKeys(svg, stars.length, i => showStar(stars[i]));
     const pick = event => {
       const m = svg.getScreenCTM();
       if (!m) return;
@@ -500,12 +569,8 @@ function reviewRoutes(year) {
         const d = Math.hypot(s.x - p.x, s.y - p.y);
         if (d < 14 && (!best || d < best.d)) best = { s, d };
       }
-      mark.setAttribute('visibility', best ? 'visible' : 'hidden');
-      if (best) {
-        mark.setAttribute('cx', best.s.x.toFixed(1));
-        mark.setAttribute('cy', best.s.y.toFixed(1));
-      }
-      readout.textContent = best ? describe(best.s.track) : hint;
+      showStar(best && best.s);
+      if (best) sync(stars.indexOf(best.s));
     };
     svg.addEventListener('pointermove', pick);
     svg.addEventListener('pointerdown', pick);
@@ -523,7 +588,7 @@ function reviewRoutes(year) {
         : `${paceText(1000 / early).split(' ')[0]} → ${paceText(1000 / late)}`;
     }
     const name = routeName(route);
-    svg.setAttribute('aria-label', `${name}: ${tn('{n} outing', '{n} outings', tracks.length)}`);
+    svg.setAttribute('aria-label', `${name}: ${tn('{n} outing', '{n} outings', tracks.length)}. ${t('The arrow keys step through them.')}`);
     const panel = reviewEl('figure', 'review-route');
     panel.style.setProperty('--route', `var(--route-${(n % 6) + 1})`);
     const caption = reviewEl('figcaption');
@@ -539,7 +604,6 @@ function reviewRoutes(year) {
   box.append(grid,
     reviewEl('p', 'review-note', t('Each star is an outing: across is the date, higher is faster, bigger went further.')),
     readout);
-  return box;
 }
 
 // The ring on a canvas, for the picture: its layout scaled into a square of
@@ -722,6 +786,7 @@ async function renderReview(year) {
     : reviewEl('p', 'review-note', t('Add an area in Road Fill to see your new streets here.')));
   const game = reviewSection(t('The game'), reviewEl('p', 'review-wait', t('Counting…')));
   const prints = reviewSection(t('Fingerprints'), reviewEl('p', 'review-wait', t('Drawing…')));
+  const routesSection = reviewSection(t('Routes you came back to'), reviewEl('p', 'review-wait', t('Finding your routes…')));
   if (readOnly()) game.remove();
 
   reviewContent.replaceChildren(
@@ -729,7 +794,7 @@ async function renderReview(year) {
     headline,
     reviewSection(t('Month by month'), reviewMonths(run.months, year)),
     reviewSection(t('Around the year'), reviewRing(year)),
-    reviewSection(t('Routes you came back to'), reviewRoutes(year)),
+    routesSection,
     prints,
     reviewSection(t('Records'), records),
     exploring,
@@ -738,7 +803,7 @@ async function renderReview(year) {
   reviewContent.scrollTop = 0;
 
   const [explored, played] = await Promise.all([areas.length ? reviewExploring(year, token) : null, reviewGame(year),
-    reviewFingerprints(prints, year, token)]);
+    reviewFingerprints(prints, year, token), reviewRoutes(routesSection, year, token)]);
   if (token !== reviewToken) return;
   reviewShown.exploring = explored;
   reviewShown.game = played;

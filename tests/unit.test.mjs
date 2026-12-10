@@ -564,4 +564,40 @@ test('routes: the same way (either direction, with GPS wobble) is one route; els
   assert.equal(of.has(6), false, 'too short to be a route');
   assert.notEqual(of.get(7), of.get(1), 'half the loop');
   assert.deepEqual([...routes.find(r => r.id === of.get(1)).tracks.map(t => t.id)], [1, 2, 3], 'oldest first');
+  return { Routes, tracks };
+});
+
+test('routes: matching a slice at a time gives the same routes, and can be stopped', async () => {
+  const { Routes } = loadScripts(['routes.js'], { performance, setTimeout });
+  // A hundred loops, each done three times, spread out so no two meet.
+  const lat0 = 53.5, lon0 = -113.5, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 111320;
+  const tracks = [];
+  for (let r = 0; r < 100; r++) {
+    const e0 = (r % 10) * 4000, n0 = Math.floor(r / 10) * 4000;
+    const pts = [[0, 0], [1500, 0], [1500, 800], [0, 800], [0, 0]].map(([e, n]) => [lat0 + (n + n0) / ky, lon0 + (e + e0) / kx]);
+    for (let k = 0; k < 3; k++) tracks.push({ id: r * 3 + k, time: new Date(Date.UTC(2026, 0, 1 + k, r)).toISOString(), segments: [pts] });
+  }
+  const once = Routes.match(tracks);
+  const stepped = await Routes.matchInSteps(tracks);
+  assert.equal(once.routes.length, 100);
+  assert.deepEqual([...stepped.of.entries()], [...once.of.entries()], 'the same route for every track');
+  let asked = 0;
+  // Stopped at its first break (if the machine is quick enough to need none, it just finishes).
+  const stopped = await Routes.matchInSteps(tracks, () => '', () => ++asked > 0);
+  assert.ok(stopped === null || asked === 0, 'gives up when told to');
+});
+
+test("page script: no two files declare the same top-level name (a later function would quietly replace the earlier)", () => {
+  const files = fs.readdirSync(path.join(ROOT, 'public')).filter(f => /^app(-[a-z]+)?\.js$/.test(f));
+  const seen = new Map();
+  const twice = [];
+  for (const file of files) {
+    const src = fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
+    for (const [, name] of src.matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) {
+      if (seen.has(name) && seen.get(name) !== file) twice.push(`${name}: ${seen.get(name)} and ${file}`);
+      seen.set(name, file);
+    }
+  }
+  assert.ok(files.length > 10, `found the page script (${files.length} files)`);
+  assert.deepEqual(twice, []);
 });

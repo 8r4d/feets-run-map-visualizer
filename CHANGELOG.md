@@ -5,6 +5,18 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.39.1 — 2026-12-10
+
+- Year in review's ring and constellations take the keyboard: Tab to one,
+  then the arrow keys step through its activities by date (up and down move
+  between the ring's years), with Home, End, Page Up and Page Down. The
+  fingerprints step with the arrow keys too. Screen readers hear each one as
+  it's picked.
+- Matching routes no longer holds the page up with years of activities: it
+  works a slice at a time, starting a couple of seconds after the activities
+  load. A popup opened before it's done adds its route when it is, and Year
+  in review says it's finding your routes meanwhile.
+
 ## 1.39.0 — 2026-12-10
 
 - An activity's popup says where it stands on its route, when you've been
