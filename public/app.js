@@ -932,6 +932,7 @@ function fillSelect(select, values, allLabel, labelOf, key) {
 function render() {
   renderList();
   syncLayers();
+  renderRepeats();  // the Routes panel, if it's open and the activities changed (app-tools.js)
 }
 
 // --- Stats ---

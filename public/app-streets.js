@@ -802,7 +802,7 @@ map.on('moveend', () => { if (streetsMode && coverage) renderTodo(); });
 
 // The "Still to run", "Unrunnable streets" and "Saved routes" boxes remember
 // whether they're open.
-for (const id of ['todo', 'finished', 'unrunnable', 'routes', 'stats-box', 'goals-box']) {
+for (const id of ['todo', 'finished', 'unrunnable', 'routes', 'stats-box', 'goals-box', 'repeat-box']) {
   const box = document.getElementById(id);
   try {
     const saved = localStorage.getItem(`feets-${id}-open`);

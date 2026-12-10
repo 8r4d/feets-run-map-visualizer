@@ -21,6 +21,18 @@ let reviewShown = null;  // the numbers on show, for the picture
 const trackYear = track => (track.time ? new Date(track.time).getFullYear() : null);
 const sameYear = (stamp, year) => typeof stamp === 'string' && stamp.slice(0, 4) === String(year);
 
+// Year in review shows a year (a number), or ALL_YEARS: every activity with
+// a date. Below, `year` is either.
+const ALL_YEARS = 'all';
+const inPeriod = (x, year) => (year === ALL_YEARS ? trackYear(x) !== null : trackYear(x) === year);
+// "2026", or "2019–2026" for all years.
+function periodLabel(year) {
+  if (year !== ALL_YEARS) return String(year);
+  const years = reviewYears();
+  return years.length > 1 ? `${years.at(-1)}–${years[0]}` : String(years[0] || '');
+}
+const periodTitle = year => (year === ALL_YEARS ? t('All your years in feets') : t('Your {year} in feets', { year }));
+
 // The years with activities, newest first.
 function reviewYears() {
   return [...new Set([...loaded.values()].map(e => trackYear(e.track)).filter(Boolean))].sort((a, b) => b - a);
@@ -34,14 +46,14 @@ function reviewDefaultYear(now = new Date()) {
 async function openReview(year = reviewDefaultYear()) {
   const years = reviewYears();
   if (!years.length) return;
-  if (!years.includes(year)) year = years[0];
-  reviewYear.replaceChildren(...years.map(y => new Option(String(y), String(y))));
+  if (year !== ALL_YEARS && !years.includes(year)) year = years[0];
+  reviewYear.replaceChildren(...years.map(y => new Option(String(y), String(y))), new Option(t('All years'), ALL_YEARS));
   reviewYear.value = String(year);
   if (!reviewDialog.open) reviewDialog.showModal();
   await renderReview(year);
 }
 
-reviewYear.onchange = () => renderReview(Number(reviewYear.value));
+reviewYear.onchange = () => renderReview(reviewYear.value === ALL_YEARS ? ALL_YEARS : Number(reviewYear.value));
 document.getElementById('review-close').onclick = () => reviewDialog.close();
 reviewDialog.addEventListener('click', e => { if (e.target === reviewDialog) reviewDialog.close(); });
 reviewDialog.addEventListener('close', () => { reviewToken++; });
@@ -49,26 +61,35 @@ document.getElementById('review-open').onclick = () => openReview();
 
 // --- Working it out ---
 
-// Distance, time and records from Stats, and the year's months.
+// Distance, time and records from Stats, and the year's months (for all
+// years, the years): [{ metres, count, short, long }].
 function reviewRunning(year) {
   const all = [...loaded.values()].map(e => e.track);
-  const tracks = all.filter(t => trackYear(t) === year);
-  const before = all.filter(t => trackYear(t) && trackYear(t) < year);
-  const s = Stats.summarize(tracks, new Date(year, 11, 31, 12));
-  const earlier = Stats.summarize(before, new Date(year - 1, 11, 31, 12));
-  const months = Array.from({ length: 12 }, () => ({ metres: 0, count: 0 }));
+  const tracks = all.filter(t => inPeriod(t, year));
+  const every = year === ALL_YEARS;
+  const before = every ? [] : all.filter(t => trackYear(t) && trackYear(t) < year);
+  const s = Stats.summarize(tracks, every ? new Date() : new Date(year, 11, 31, 12));
+  const earlier = Stats.summarize(before, every ? new Date() : new Date(year - 1, 11, 31, 12));
+  const bars = every
+    ? reviewYears().reverse().map(y => ({ key: y, metres: 0, count: 0, short: String(y), long: String(y) }))
+    : Array.from({ length: 12 }, (_, i) => ({
+      key: i, metres: 0, count: 0,
+      short: new Date(year, i, 1).toLocaleDateString(undefined, { month: 'narrow' }),
+      long: new Date(year, i, 1).toLocaleDateString(undefined, { month: 'long' }),
+    }));
   for (const t of tracks) {
-    if (!t.time) continue;
-    const m = months[new Date(t.time).getMonth()];
-    m.metres += t.distance;
-    m.count++;
+    const key = every ? trackYear(t) : new Date(t.time).getMonth();
+    const bar = bars.find(b => b.key === key);
+    bar.metres += t.distance;
+    bar.count++;
   }
-  // A best effort is a personal best if nothing before the year beat it.
+  // A best effort is a personal best if nothing before the year beat it
+  // (over all years, they all are: no need to say so).
   const fastest = s.fastest.map(f => {
     const old = earlier.fastest.find(e => e.metres === f.metres);
-    return { ...f, pb: !old || f.seconds < old.seconds };
+    return { ...f, pb: !every && (!old || f.seconds < old.seconds) };
   });
-  return { tracks, stats: s, months, fastest };
+  return { tracks, stats: s, months: bars, fastest };
 }
 
 // Streets first run that year, across every area: per street, the most any
@@ -77,8 +98,8 @@ function reviewRunning(year) {
 // moment between, and gives up (null) if a newer render has started.
 async function reviewExploring(year, token) {
   const counted = [...loaded.values()].map(e => e.track).filter(t => trackYear(t) && Sport.counts(t));
-  const before = counted.filter(t => trackYear(t) < year).map(t => t.segments);
-  const through = counted.filter(t => trackYear(t) <= year).map(t => t.segments);
+  const before = year === ALL_YEARS ? [] : counted.filter(t => trackYear(t) < year).map(t => t.segments);
+  const through = counted.filter(t => year === ALL_YEARS || trackYear(t) <= year).map(t => t.segments);
   const gained = new Map();  // way id -> metres
   const doneBefore = new Set(), doneAfter = new Set();  // street keys
   const hoodsBefore = new Set(), hoodsAfter = new Set();
@@ -114,7 +135,7 @@ async function reviewExploring(year, token) {
 // Cards, trophies and the XP ledger. Null for view-only accounts, which see
 // none of it.
 async function reviewGame(year) {
-  if (readOnly()) return null;
+  if (readOnly() || year === ALL_YEARS) return null;
   const found = cards.filter(c => sameYear(c.earnedAt, year));
   const won = trophies.filter(a => (Achievements.yearOfCode(a.code) || Number(String(a.earnedAt).slice(0, 4))) === year);
   let xp = null;
@@ -158,17 +179,17 @@ function reviewTiles(tiles) {
   return grid;
 }
 
-// Distance per month as bars, the best month labelled; pointing at a month
-// says what it was, as the calendar does.
+// Distance per month (or year) as bars, the best labelled; pointing at one
+// says what it was, as the calendar does. months: reviewRunning's.
 function reviewMonths(months, year) {
   const box = reviewEl('div', 'review-months');
   const chart = reviewEl('div', 'review-bars');
   chart.setAttribute('role', 'img');
   const top = Math.max(...months.map(m => m.metres));
-  const name = (i, style) => new Date(year, i, 1).toLocaleDateString(undefined, { month: style });
-  const describe = (m, i) => `${name(i, 'long')}: ${statKm(m.metres)} · ${tn('{n} activity', '{n} activities', m.count)}`;
-  const readout = reviewEl('small', 'review-readout', t('Point at a month for its distance.'));
-  months.forEach((m, i) => {
+  chart.style.setProperty('--bars', months.length);
+  const describe = m => `${m.long}: ${statKm(m.metres)} · ${tn('{n} activity', '{n} activities', m.count)}`;
+  const readout = reviewEl('small', 'review-readout', year === ALL_YEARS ? t('Point at a year for its distance.') : t('Point at a month for its distance.'));
+  months.forEach(m => {
     const col = reviewEl('div', 'review-bar');
     const bar = reviewEl('span');
     bar.style.height = top ? `${Math.max(m.metres ? 2 : 0, (m.metres / top) * 100)}%` : '0';
@@ -176,9 +197,9 @@ function reviewMonths(months, year) {
       col.classList.add('best');
       col.append(reviewEl('em', '', statKm(m.metres)));
     }
-    col.append(bar, reviewEl('small', '', name(i, 'narrow')));
-    col.title = describe(m, i);
-    col.onpointerenter = () => { readout.textContent = describe(m, i); };
+    col.append(bar, reviewEl('small', '', m.short));
+    col.title = describe(m);
+    col.onpointerenter = () => { readout.textContent = describe(m); };
     chart.append(col);
   });
   chart.setAttribute('aria-label', months.map(describe).join('; '));
@@ -194,37 +215,14 @@ function reviewMonths(months, year) {
 // ring, with up to RING_YEARS - 1 earlier years inside it, oldest innermost.
 // Pointing at (or tapping) a bar says what it was.
 const RING_YEARS = 4;
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const svgEl = (tag, attrs = {}) => {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  return el;
-};
-
-// Arrow keys through a chart's marks (0 .. count - 1, in date order), for
-// keyboards: left and right one at a time, Page Up and Down ten, Home and End
-// the ends, and up and down through jump(at, +1 or -1) where a chart has
-// another way to go. Focusing it picks `start`. Returns sync(i), to carry on
-// from what the pointer picked.
-function chartKeys(el, count, select, { start = count - 1, jump = null } = {}) {
-  let at = null;
-  el.tabIndex = 0;
-  el.addEventListener('focus', () => { if (at === null) select(at = start); });
-  el.addEventListener('keydown', e => {
-    const from = at ?? start;
-    let next = { ArrowRight: from + 1, ArrowLeft: from - 1, PageDown: from + 10, PageUp: from - 10, Home: 0, End: count - 1 }[e.key];
-    if (next === undefined && jump && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) next = jump(from, e.key === 'ArrowUp' ? 1 : -1);
-    if (next === undefined) return;
-    e.preventDefault();
-    select(at = Math.max(0, Math.min(count - 1, next)));
-  });
-  return i => { at = i; };
-}
+const RING_ALL_YEARS = 8;  // for all years: the latest this many
 
 // Where everything in the ring goes, in a SIZE-square box, for the page
 // (reviewRing, as SVG) and the picture (drawRing): null without activities.
 function ringLayout(year) {
-  const years = reviewYears().filter(y => y <= year).sort((a, b) => a - b).slice(-RING_YEARS);
+  const years = reviewYears().filter(y => year === ALL_YEARS || y <= year).sort((a, b) => a - b)
+    .slice(year === ALL_YEARS ? -RING_ALL_YEARS : -RING_YEARS);
+  const monthsOf = year === ALL_YEARS ? years.at(-1) : year;  // the year the month spokes are placed for
   const tracks = [...loaded.values()].map(e => e.track)
     .filter(t => t.distance > 0 && years.includes(trackYear(t)));
   if (!tracks.length) return null;
@@ -251,11 +249,11 @@ function ringLayout(year) {
   };
 
   const months = Array.from({ length: 12 }, (_, m) => {
-    const start = angle(dayOf(new Date(year, m, 1)), year);
+    const start = angle(dayOf(new Date(monthsOf, m, 1)), monthsOf);
     return {
       spoke: [point(start, base(0) - 2), point(start, OUTER + 4)],
-      at: point(angle(dayOf(new Date(year, m, 15)), year), OUTER + 16),
-      text: new Date(year, m, 1).toLocaleDateString(undefined, { month: 'narrow' }),
+      at: point(angle(dayOf(new Date(monthsOf, m, 15)), monthsOf), OUTER + 16),
+      text: new Date(monthsOf, m, 1).toLocaleDateString(undefined, { month: 'narrow' }),
     };
   });
   const rings = years.map((y, i) => ({ year: y, r: base(i), at: [C, C - base(i) - Math.min(band, 24) / 2] }));
@@ -372,8 +370,8 @@ function reviewRing(year) {
 // (drawPrints) on a canvas, both from fingerprintLayout().
 const FINGERPRINTS = 12;
 const shapeCache = new Map();  // track id -> bins or null
-const FINGERPRINT_PICKS = {
-  monthly: () => t("Each month's longest"),
+const FINGERPRINT_PICKS = {  // labels, for a year or ALL_YEARS
+  monthly: year => (year === ALL_YEARS ? t("Each year's longest") : t("Each month's longest")),
   longest: () => t('The longest'),
   fastest: () => t('The fastest'),
   hilliest: () => t('The hilliest'),
@@ -384,18 +382,19 @@ function fingerprintPick() {
   return FINGERPRINT_PICKS[pick] ? pick : 'monthly';
 }
 
-// The outings to draw, oldest first.
+// The outings to draw, oldest first. 'monthly' over all years is each
+// year's longest.
 function fingerprintTracks(year, pick = fingerprintPick()) {
   const all = [...loaded.values()].map(e => e.track)
-    .filter(x => trackYear(x) === year && Sport.counts(x) && x.distance);
+    .filter(x => inPeriod(x, year) && Sport.counts(x) && x.distance);
   let chosen;
   if (pick === 'monthly') {
-    const best = new Map();  // month -> longest
+    const best = new Map();  // month (or year) -> longest
     for (const x of all) {
-      const m = new Date(x.time).getMonth();
+      const m = year === ALL_YEARS ? trackYear(x) : new Date(x.time).getMonth();
       if (!best.has(m) || x.distance > best.get(m).distance) best.set(m, x);
     }
-    chosen = [...best.values()];
+    chosen = [...best.values()].slice(year === ALL_YEARS ? -FINGERPRINTS : 0);
   } else {
     // Fastest: of outings of a kilometre or more, so a dash to the shop isn't it.
     const score = {
@@ -458,9 +457,11 @@ async function fingerprintLayout(tracks) {
   });
 }
 
-// A glyph's label: its month for each month's longest, otherwise its day.
-const fingerprintLabel = (x, pick) => new Date(x.time).toLocaleDateString(undefined,
-  pick === 'monthly' ? { month: 'short' } : { month: 'short', day: 'numeric' });
+// A glyph's label: its month for each month's longest (its year for each
+// year's), otherwise its day (with the year, over all years).
+const fingerprintLabel = (x, pick, year) => (pick === 'monthly' && year === ALL_YEARS ? String(trackYear(x))
+  : new Date(x.time).toLocaleDateString(undefined, pick === 'monthly' ? { month: 'short' }
+    : year === ALL_YEARS ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' }));
 
 // A bar's opacity for its heart rate's place (0-1): never so faint it's lost.
 const printOpacity = effort => 0.45 + 0.55 * effort;
@@ -472,7 +473,7 @@ async function reviewFingerprints(section, year, token) {
   if (!picker) {
     picker = reviewEl('select', 'review-pick');
     picker.setAttribute('aria-label', t('Which outings'));
-    for (const [value, label] of Object.entries(FINGERPRINT_PICKS)) picker.append(new Option(label(), value));
+    for (const [value, label] of Object.entries(FINGERPRINT_PICKS)) picker.append(new Option(label(year), value));
     picker.onchange = () => {
       try { localStorage.setItem('feets-prints', picker.value); } catch {}
       section.replaceChildren(section.firstChild, picker, reviewEl('p', 'review-wait', t('Drawing…')));
@@ -515,7 +516,7 @@ async function reviewFingerprints(section, year, token) {
     svg.setAttribute('aria-label', describe);
     const cell = reviewEl('figure', 'review-print');
     cell.tabIndex = 0;
-    cell.append(svg, reviewEl('figcaption', '', fingerprintLabel(x, pick)));
+    cell.append(svg, reviewEl('figcaption', '', fingerprintLabel(x, pick, year)));
     const show = () => {
       grid.querySelectorAll('.review-print.picked').forEach(el => el.classList.remove('picked'));
       cell.classList.add('picked');
@@ -543,7 +544,7 @@ async function reviewFingerprints(section, year, token) {
 
 // Fingerprints on a canvas, for the picture: up to 12 in a grid filling the
 // box { x, y, w, h }, labelled, in the picture's orange (pace from dim to bright).
-function drawPrints(ctx, shown, box, pick) {
+function drawPrints(ctx, shown, box, pick, year) {
   const cols = 4, rows = Math.max(1, Math.ceil(shown.length / cols));
   const cellW = box.w / cols, cellH = box.h / Math.max(3, rows);
   const glyphW = cellW * 0.84, glyphH = cellH * 0.62;
@@ -570,7 +571,7 @@ function drawPrints(ctx, shown, box, pick) {
     });
     ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     ctx.font = font(Math.round(cellH * 0.1));
-    ctx.fillText(fingerprintLabel(f.track, pick), x0 + glyphW / 2, base + cellH * 0.16);
+    ctx.fillText(fingerprintLabel(f.track, pick, year), x0 + glyphW / 2, base + cellH * 0.16);
   });
   ctx.restore();
 }
@@ -596,7 +597,7 @@ async function reviewRoutes(section, year, token) {
   section.replaceChildren(section.firstChild, box);
   const { routes } = match;
   const shown = routes
-    .map(route => ({ route, tracks: route.tracks.filter(x => trackYear(x) === year) }))
+    .map(route => ({ route, tracks: route.tracks.filter(x => inPeriod(x, year)) }))
     .filter(x => x.tracks.length >= ROUTE_MIN)
     .sort((a, b) => b.tracks.length - a.tracks.length)
     .slice(0, ROUTE_PANELS);
@@ -608,87 +609,15 @@ async function reviewRoutes(section, year, token) {
   const hint = t('Point at a star for its activity.');
   const readout = reviewEl('small', 'review-readout', hint);
   readout.setAttribute('aria-live', 'polite');
-  const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const describe = x => [date(x.time), x.name, statKm(x.distance), speedText(x)].filter(Boolean).join(' · ');
-  const W = 200, H = 120, PAD = 12;
-  const yearStart = Date.UTC(year, 0, 1), yearLength = Date.UTC(year + 1, 0, 1) - yearStart;
+  // Across: the year, or every year's activities.
+  const dated = year === ALL_YEARS ? [...loaded.values()].map(e => e.track).filter(x => x.time).map(x => Date.parse(x.time)) : [];
+  const span = year === ALL_YEARS ? [Math.min(...dated), Math.max(...dated)] : [Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1)];
   const grid = reviewEl('div', 'review-route-grid');
 
   shown.forEach(({ route, tracks }, n) => {
-    const speed = x => (x.metrics && x.metrics.moving ? x.distance / x.metrics.moving : null);
-    const speeds = tracks.map(speed).filter(Boolean);
-    const lo = Math.min(...speeds), hi = Math.max(...speeds);
-    const longest = Math.max(...tracks.map(x => x.distance));
-    const stars = tracks.map(x => {
-      const s = speed(x);
-      const up = s && hi > lo ? (s - lo) / (hi - lo) : 0.5;
-      return {
-        x: PAD + ((Date.parse(x.time) - yearStart) / yearLength) * (W - 2 * PAD),
-        y: H - PAD - up * (H - 2 * PAD),
-        r: 1.6 + 2.4 * Math.sqrt(x.distance / longest),
-        bright: s ? 0.45 + 0.55 * up : 0.35,
-        track: x,
-      };
-    });
+    const svg = constellation(tracks, { span, readout, hint });
 
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
-    // Prim's minimum spanning tree over the stars.
-    const joined = new Set([0]);
-    while (joined.size < stars.length) {
-      let best = null;
-      for (const i of joined) {
-        for (let j = 0; j < stars.length; j++) {
-          if (joined.has(j)) continue;
-          const d = Math.hypot(stars[i].x - stars[j].x, stars[i].y - stars[j].y);
-          if (!best || d < best.d) best = { i, j, d };
-        }
-      }
-      joined.add(best.j);
-      const [a, b] = [stars[best.i], stars[best.j]];
-      svg.append(svgEl('line', { x1: a.x.toFixed(1), y1: a.y.toFixed(1), x2: b.x.toFixed(1), y2: b.y.toFixed(1), class: 'route-line' }));
-    }
-    for (const s of stars) {
-      svg.append(svgEl('circle', { cx: s.x.toFixed(1), cy: s.y.toFixed(1), r: s.r.toFixed(1), class: 'route-star', 'fill-opacity': s.bright.toFixed(2) }));
-    }
-    const mark = svgEl('circle', { class: 'route-mark', r: 6, visibility: 'hidden' });
-    svg.append(mark);
-    const showStar = s => {
-      mark.setAttribute('visibility', s ? 'visible' : 'hidden');
-      if (s) {
-        mark.setAttribute('cx', s.x.toFixed(1));
-        mark.setAttribute('cy', s.y.toFixed(1));
-      }
-      readout.textContent = s ? describe(s.track) : hint;
-    };
-    // The stars are in date order already: the keys go through them that way.
-    const sync = chartKeys(svg, stars.length, i => showStar(stars[i]));
-    const pick = event => {
-      const m = svg.getScreenCTM();
-      if (!m) return;
-      const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(m.inverse());
-      let best = null;
-      for (const s of stars) {
-        const d = Math.hypot(s.x - p.x, s.y - p.y);
-        if (d < 14 && (!best || d < best.d)) best = { s, d };
-      }
-      showStar(best && best.s);
-      if (best) sync(stars.indexOf(best.s));
-    };
-    svg.addEventListener('pointermove', pick);
-    svg.addEventListener('pointerdown', pick);
-    svg.addEventListener('pointerleave', () => mark.setAttribute('visibility', 'hidden'));
-
-    // Faster or slower over the year: the median pace of its first half of
-    // outings against its second half.
-    const timed = tracks.filter(speed);
-    let change = '';
-    if (timed.length >= 4) {
-      const half = Math.floor(timed.length / 2);
-      const [early, late] = [timed.slice(0, half), timed.slice(-half)].map(list => median(list.map(speed)));
-      // "5:31 → 5:07 /km", the unit once.
-      change = isRide(tracks[0]) ? `${Units.speed(early)} → ${Units.speed(late)}`
-        : `${paceText(1000 / early).split(' ')[0]} → ${paceText(1000 / late)}`;
-    }
+    const change = paceChange(tracks);
     const name = routeName(route);
     svg.setAttribute('aria-label', `${name}: ${tn('{n} outing', '{n} outings', tracks.length)}. ${t('The arrow keys step through them.')}`);
     const panel = reviewEl('figure', 'review-route');
@@ -853,7 +782,7 @@ async function renderReview(year) {
   const token = ++reviewToken;
   const run = reviewRunning(year);
   const s = run.stats;
-  document.getElementById('review-title').textContent = t('Your {year} in feets', { year });
+  document.getElementById('review-title').textContent = periodTitle(year);
   reviewShown = { year, run, exploring: null, game: null };
 
   const lines = reviewEl('canvas', 'review-lines');
@@ -877,10 +806,11 @@ async function renderReview(year) {
     if (note) li.append(reviewEl('small', '', note));
     records.append(li);
   };
-  const date = d => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const every = year === ALL_YEARS;
+  const date = d => new Date(d).toLocaleDateString(undefined, every ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
   if (s.longestTrack) item(t('Longest'), statKm(s.longestTrack.distance), [s.longestTrack.name, s.longestTrack.time && date(s.longestTrack.time)].filter(Boolean).join(' · '));
-  if (s.bestWeek) item(t('Best week'), statKm(s.bestWeek.metres), t('week of {date}', { date: s.bestWeek.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }) }));
-  if (s.bestMonth) item(t('Best month'), statKm(s.bestMonth.metres), new Date(year, Number(s.bestMonth.month.slice(5)) - 1, 1).toLocaleDateString(undefined, { month: 'long' }));
+  if (s.bestWeek) item(t('Best week'), statKm(s.bestWeek.metres), t('week of {date}', { date: s.bestWeek.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC', ...(every ? { year: 'numeric' } : {}) }) }));
+  if (s.bestMonth) item(t('Best month'), statKm(s.bestMonth.metres), new Date(Number(s.bestMonth.month.slice(0, 4)), Number(s.bestMonth.month.slice(5)) - 1, 1).toLocaleDateString(undefined, every ? { month: 'long', year: 'numeric' } : { month: 'long' }));
   for (const f of run.fastest) item(effortLabel(f.metres), clock(f.seconds), (f.pb ? '🏅 ' + t('personal best') + ' · ' : '') + date(f.track.time));
   for (const x of s.byType.length > 1 ? s.byType : []) item(x.sport ? sportLabel(x.sport) : t('Other'), statKm(x.metres), tn('{n} activity', '{n} activities', x.count));
 
@@ -889,12 +819,12 @@ async function renderReview(year) {
   const game = reviewSection(t('The game'), reviewEl('p', 'review-wait', t('Counting…')));
   const prints = reviewSection(t('Fingerprints'), reviewEl('p', 'review-wait', t('Drawing…')));
   const routesSection = reviewSection(t('Routes you came back to'), reviewEl('p', 'review-wait', t('Finding your routes…')));
-  if (readOnly()) game.remove();
+  if (readOnly() || every) game.remove();
 
   reviewContent.replaceChildren(
     lines,
     headline,
-    reviewSection(t('Month by month'), reviewMonths(run.months, year)),
+    reviewSection(every ? t('Year by year') : t('Month by month'), reviewMonths(run.months, year)),
     reviewSection(t('Around the year'), reviewRing(year)),
     routesSection,
     prints,
@@ -912,7 +842,7 @@ async function renderReview(year) {
   if (explored) {
     const hoods = explored.hoods.length ? reviewEl('p', 'review-note', t('Finished: {names}', { names: explored.hoods.join(', ') })) : '';
     exploring.replaceChildren(exploring.firstChild, reviewTiles([
-      [statKm(explored.metres), t('of new street')],
+      [statKm(explored.metres), every ? t('of street run') : t('of new street')],
       [explored.streets.toLocaleString(), tn('street finished', 'streets finished', explored.streets)],
       [explored.hoods.length.toLocaleString(), tn('neighbourhood finished', 'neighbourhoods finished', explored.hoods.length)],
     ]), hoods);
@@ -975,7 +905,7 @@ function pictureNumbers() {
   return [
     [statKm(s.metres), t('distance')],
     [s.count.toLocaleString(), tn('activity', 'activities', s.count)],
-    exploring && exploring.metres ? [statKm(exploring.metres), t('of new street')] : [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
+    exploring && exploring.metres ? [statKm(exploring.metres), reviewShown.year === ALL_YEARS ? t('of street run') : t('of new street')] : [s.activeDays.toLocaleString(), tn('active day', 'active days', s.activeDays)],
     game && game.xp && game.xp.gained ? [`+${game.xp.gained.toLocaleString()}`, t('XP earned')] : s.climb ? [Units.height(s.climb.metres), t('climbed')] : null,
   ].filter(Boolean);
 }
@@ -986,9 +916,9 @@ function drawYearBlock(ctx, year, top) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
-  ctx.font = pictureFont(96, 800);
-  ctx.fillText(String(year), 72, top + 90);
-  const yearWidth = ctx.measureText(String(year)).width;
+  ctx.font = pictureFont(year === ALL_YEARS ? 72 : 96, 800);
+  ctx.fillText(periodLabel(year), 72, top + 90);
+  const yearWidth = ctx.measureText(periodLabel(year)).width;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
   ctx.font = pictureFont(36, 500);
   ctx.fillText(t('in feets'), 72 + yearWidth + 24, top + 90);
@@ -1026,8 +956,8 @@ async function reviewPicture(kind = reviewPictureKind.value) {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     ctx.font = pictureFont(32, 600);
     ctx.textAlign = 'left';
-    ctx.fillText(FINGERPRINT_PICKS[pick](), 72, 96);
-    drawPrints(ctx, shown, { x: 52, y: 140, w: 976, h: 780 }, pick);
+    ctx.fillText(FINGERPRINT_PICKS[pick](year), 72, 96);
+    drawPrints(ctx, shown, { x: 52, y: 140, w: 976, h: 780 }, pick, year);
     drawYearBlock(ctx, year, 930);
   } else {
     // The lines filling the top; the ring bottom right; the year and its
@@ -1040,9 +970,10 @@ async function reviewPicture(kind = reviewPictureKind.value) {
     if (ring) drawRing(ctx, ring, 540, 800, 520);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
+    // "2019–2026" smaller, so it stays clear of the ring.
     ctx.fillStyle = '#ffffff';
-    ctx.font = pictureFont(96, 800);
-    ctx.fillText(String(year), 72, 900);
+    ctx.font = pictureFont(year === ALL_YEARS ? 64 : 96, 800);
+    ctx.fillText(periodLabel(year), 72, 900);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     ctx.font = pictureFont(36, 500);
     ctx.fillText(t('in feets'), 72, 950);
@@ -1076,7 +1007,7 @@ document.getElementById('review-image').onclick = async () => {
   // Phones: the share sheet. Elsewhere, a download.
   if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
     try {
-      await navigator.share({ files: [file], title: t('Your {year} in feets', { year: reviewShown.year }) });
+      await navigator.share({ files: [file], title: periodTitle(reviewShown.year) });
       return;
     } catch (err) {
       if (err.name === 'AbortError') return;

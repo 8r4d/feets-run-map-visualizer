@@ -1009,6 +1009,35 @@ function stopSegmentPick() {
   render();
 }
 
+// --- Small charts ---
+// SVG helpers for the charts drawn in the page (Year in review, Routes).
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+
+// Arrow keys through a chart's marks (0 .. count - 1, in date order), for
+// keyboards: left and right one at a time, Page Up and Down ten, Home and End
+// the ends, and up and down through jump(at, +1 or -1) where a chart has
+// another way to go. Focusing it picks `start`. Returns sync(i), to carry on
+// from what the pointer picked.
+function chartKeys(el, count, select, { start = count - 1, jump = null } = {}) {
+  let at = null;
+  el.tabIndex = 0;
+  el.addEventListener('focus', () => { if (at === null) select(at = start); });
+  el.addEventListener('keydown', e => {
+    const from = at ?? start;
+    let next = { ArrowRight: from + 1, ArrowLeft: from - 1, PageDown: from + 10, PageUp: from - 10, Home: 0, End: count - 1 }[e.key];
+    if (next === undefined && jump && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) next = jump(from, e.key === 'ArrowUp' ? 1 : -1);
+    if (next === undefined) return;
+    e.preventDefault();
+    select(at = Math.max(0, Math.min(count - 1, next)));
+  });
+  return i => { at = i; };
+}
+
 // --- Routes ---
 // Activities that went the same way (routes.js), for Year in review's
 // constellations and an activity's popup. Matching runs over every activity,
@@ -1105,6 +1134,161 @@ function routeStanding(track) {
   }
   return standing;
 }
+
+// A route's outings as a constellation: a star each, across by date within
+// span ([from, to] in ms), up by pace (ranked within these outings), bigger
+// for further, joined by a minimum spanning tree, in the route's colour
+// (the --route custom property, set by the caller). Pointing at a star, or
+// the arrow keys once it has focus, says which outing it was in readout.
+// tracks: oldest first.
+function constellation(tracks, { span, readout, hint, W = 200, H = 120, PAD = 12 }) {
+  const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  const describe = x => [date(x.time), x.name, statKm(x.distance), speedText(x)].filter(Boolean).join(' · ');
+  const speeds = tracks.map(trackSpeed).filter(Boolean);
+  const lo = Math.min(...speeds), hi = Math.max(...speeds);
+  const longest = Math.max(...tracks.map(x => x.distance));
+  const [from, to] = span;
+  const stars = tracks.map(x => {
+    const s = trackSpeed(x);
+    const up = s && hi > lo ? (s - lo) / (hi - lo) : 0.5;
+    return {
+      x: PAD + Math.max(0, Math.min(1, (Date.parse(x.time) - from) / Math.max(1, to - from))) * (W - 2 * PAD),
+      y: H - PAD - up * (H - 2 * PAD),
+      r: 1.6 + 2.4 * Math.sqrt(x.distance / longest),
+      bright: s ? 0.45 + 0.55 * up : 0.35,
+      track: x,
+    };
+  });
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+  // Prim's minimum spanning tree over the stars.
+  const joined = new Set([0]);
+  while (joined.size < stars.length) {
+    let best = null;
+    for (const i of joined) {
+      for (let j = 0; j < stars.length; j++) {
+        if (joined.has(j)) continue;
+        const d = Math.hypot(stars[i].x - stars[j].x, stars[i].y - stars[j].y);
+        if (!best || d < best.d) best = { i, j, d };
+      }
+    }
+    joined.add(best.j);
+    const [a, b] = [stars[best.i], stars[best.j]];
+    svg.append(svgEl('line', { x1: a.x.toFixed(1), y1: a.y.toFixed(1), x2: b.x.toFixed(1), y2: b.y.toFixed(1), class: 'route-line' }));
+  }
+  for (const s of stars) {
+    svg.append(svgEl('circle', { cx: s.x.toFixed(1), cy: s.y.toFixed(1), r: s.r.toFixed(1), class: 'route-star', 'fill-opacity': s.bright.toFixed(2) }));
+  }
+  const mark = svgEl('circle', { class: 'route-mark', r: 6, visibility: 'hidden' });
+  svg.append(mark);
+  const showStar = s => {
+    mark.setAttribute('visibility', s ? 'visible' : 'hidden');
+    if (s) {
+      mark.setAttribute('cx', s.x.toFixed(1));
+      mark.setAttribute('cy', s.y.toFixed(1));
+    }
+    readout.textContent = s ? describe(s.track) : hint;
+  };
+  // The stars are in date order already: the keys go through them that way.
+  const sync = chartKeys(svg, stars.length, i => showStar(stars[i]));
+  const pick = event => {
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(m.inverse());
+    let best = null;
+    for (const s of stars) {
+      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      if (d < 14 && (!best || d < best.d)) best = { s, d };
+    }
+    showStar(best && best.s);
+    if (best) sync(stars.indexOf(best.s));
+  };
+  svg.addEventListener('pointermove', pick);
+  svg.addEventListener('pointerdown', pick);
+  svg.addEventListener('pointerleave', () => mark.setAttribute('visibility', 'hidden'));
+  return svg;
+}
+
+// Faster or slower over these outings (oldest first): the median pace of
+// the first half of them against the second, as "5:31 → 5:07 /km" (a speed
+// for rides), or '' with fewer than 4 timed.
+function paceChange(tracks) {
+  const timed = tracks.filter(trackSpeed);
+  if (timed.length < 4) return '';
+  const half = Math.floor(timed.length / 2);
+  const [early, late] = [timed.slice(0, half), timed.slice(-half)].map(list => median(list.map(trackSpeed)));
+  return isRide(tracks[0]) ? `${Units.speed(early)} → ${Units.speed(late)}`
+    : `${paceText(1000 / early).split(' ')[0]} → ${paceText(1000 / late)}`;
+}
+
+// --- Routes you come back to ---
+// A panel in the sidebar: every route gone more than once, most often first,
+// each with its constellation over all its outings, its pace early against
+// lately, and Show on map. Drawn when it's open, again when the activities
+// change (render() asks; nothing happens unless they have).
+const repeatBox = document.getElementById('repeat-box');
+const repeatList = document.getElementById('repeat-list');
+const repeatReadout = document.getElementById('repeat-readout');
+const repeatMore = document.getElementById('repeat-more');
+const REPEAT_PAGE = 10;
+let repeatAll = false;   // all of them, not just the first REPEAT_PAGE
+let repeatDrawn = null;  // what's drawn: the routes' key and repeatAll
+
+async function renderRepeats() {
+  if (repeatBox.hidden || !repeatBox.open) return;
+  if (!freshRoutes()) {
+    repeatList.replaceChildren(Object.assign(document.createElement('li'), { className: 'hint', textContent: t('Finding your routes…') }));
+    repeatDrawn = null;
+  }
+  let match;
+  try {
+    match = await matchRoutes();
+  } catch {
+    return;
+  }
+  const drawn = `${routeCache.key}|${repeatAll}`;
+  if (drawn === repeatDrawn || !repeatBox.open) return;
+  repeatDrawn = drawn;
+  const last = r => Date.parse(r.tracks.at(-1).time) || 0;
+  const routes = match.routes.filter(r => r.tracks.length > 1)
+    .sort((a, b) => b.tracks.length - a.tracks.length || last(b) - last(a));
+  document.getElementById('repeat-count').textContent = routes.length ? `(${routes.length})` : '';
+  const hint = t('Point at a star for its activity.');
+  repeatReadout.textContent = routes.length ? hint : '';
+  repeatList.replaceChildren(...(routes.length ? [] : [Object.assign(document.createElement('li'), {
+    className: 'hint', textContent: t('Go the same way twice to see it here.'),
+  })]));
+  routes.slice(0, repeatAll ? routes.length : REPEAT_PAGE).forEach((route, n) => {
+    const li = document.createElement('li');
+    li.className = 'repeat';
+    li.style.setProperty('--route', `var(--route-${(n % 6) + 1})`);
+    const head = document.createElement('div');
+    const name = Object.assign(document.createElement('strong'), { textContent: routeName(route) });
+    const show = Object.assign(document.createElement('button'), { type: 'button', className: 'link-button', textContent: t('Show on map') });
+    show.onclick = () => showRoute(route, route.tracks, n);
+    head.append(name, show);
+    const when = route.tracks.at(-1).time
+      ? new Date(route.tracks.at(-1).time).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
+    const facts = Object.assign(document.createElement('small'), {
+      textContent: [tn('{n} outing', '{n} outings', route.tracks.length), when && t('last {date}', { date: when }), paceChange(route.tracks)]
+        .filter(Boolean).join(' · '),
+    });
+    const times = route.tracks.map(x => Date.parse(x.time)).filter(Number.isFinite);
+    const span = times.length ? [Math.min(...times), Math.max(Math.max(...times), Math.min(...times) + 1)] : [0, 1];
+    const svg = constellation(route.tracks.filter(x => x.time), { span, readout: repeatReadout, hint, H: 56, PAD: 8 });
+    svg.setAttribute('aria-label', `${routeName(route)}: ${tn('{n} outing', '{n} outings', route.tracks.length)}. ${t('The arrow keys step through them.')}`);
+    li.append(head, facts, svg);
+    repeatList.append(li);
+  });
+  repeatMore.hidden = repeatAll || routes.length <= REPEAT_PAGE;
+  repeatMore.textContent = t('Show all {n}', { n: routes.length });
+}
+
+repeatBox.addEventListener('toggle', () => renderRepeats());
+repeatMore.onclick = () => {
+  repeatAll = true;
+  renderRepeats();
+};
 
 // A route's activities on the map in their own colour (colour: an index into
 // --route-1..6), until Done: pointing at one says when it was, clicking it

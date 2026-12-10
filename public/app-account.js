@@ -161,6 +161,7 @@ async function signedIn(user) {
   trophyBox.hidden = false;
   document.getElementById('stats-box').hidden = false;
   document.getElementById('goals-box').hidden = false;
+  repeatBox.hidden = false;
   setHome(user.home);
   goHome();  // straight away, while the tracks load
   clearTracks();
@@ -168,7 +169,7 @@ async function signedIn(user) {
   await loadGoals();
   backfillMetrics();  // in the background
   // Routes too (app-tools.js), a slice at a time, so popups can say where an activity stands on its route.
-  setTimeout(() => matchRoutes().catch(() => {}), 2000);
+  setTimeout(() => matchRoutes().then(renderRepeats).catch(() => {}), 2000);
   await loadAreas();
   await loadTrophies();
   await loadCards();
@@ -219,6 +220,9 @@ function signedOut() {
   xpBox.hidden = true;
   document.getElementById('stats-box').hidden = true;
   document.getElementById('goals-box').hidden = true;
+  repeatBox.hidden = true;
+  repeatDrawn = null;
+  repeatAll = false;
   goals = { week: null, month: null };
   metricsLeft = 0;
   routes = [];

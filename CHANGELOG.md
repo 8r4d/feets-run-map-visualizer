@@ -5,6 +5,19 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.42.0 — 2026-12-10
+
+- *Routes you come back to*, a new panel in the sidebar: every route you've
+  gone more than once, most often first, each with how many times, when
+  last, its pace early on against lately, and a constellation of all its
+  outings (across is when, higher is faster). *Show on map* draws them all.
+  It keeps up as activities come and go.
+- Year in review has *All years*, at the end of the year menu: every
+  activity at once, with the years as bars instead of the months, the ring
+  of your latest eight years, your most repeated routes ever, and each
+  year's longest (or the longest, fastest or hilliest ever) as
+  fingerprints. The pictures work for it too. The game stays per year.
+
 ## 1.41.0 — 2026-12-10
 
 - Heart rate is kept: activities imported from Strava from now on bring

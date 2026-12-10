@@ -720,6 +720,23 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
     await page.eval(`document.getElementById('review-content').scrollTop = 99999`);
     await snap('review-end');
   }
+  // All years: every activity, the years as bars, no game, and its own picture.
+  await page.eval(`(() => { const s = document.getElementById('review-year'); s.value = 'all'; s.onchange(); })()`);
+  await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'all years, worked out' });
+  const every = await page.eval(`({
+    title: document.getElementById('review-title').textContent,
+    bars: document.querySelectorAll('.review-bar').length,
+    years: reviewYears().length,
+    game: [...document.querySelectorAll('.review-section h3')].some(h => h.textContent === 'The game'),
+    count: document.querySelectorAll('.review-tile strong')[1].textContent,
+    all: [...loaded.values()].filter(e => e.track.time).length,
+  })`);
+  assert.equal(every.title, 'All your years in feets');
+  assert.equal(every.bars, every.years, 'a bar a year');
+  assert.equal(every.game, false, 'the game is per year');
+  assert.equal(Number(every.count), every.all, 'every dated activity');
+  assert.deepEqual(await page.eval(`reviewPicture('map').then(c => [c.width, c.height])`), [1080, 1350]);
+  await snap('review-all');
   await page.eval(`document.getElementById('review-close').click()`);
   // The card at the top of the sidebar: in December, until put away.
   await page.eval(`localStorage.removeItem('feets-review-seen'); updateReviewNudge(new Date(${year}, 11, 5))`);
@@ -762,6 +779,34 @@ test('routes: an activity done again says where it stands on its route, and show
   assert.match(result.popupText, /Route.*Outing2 of 2.*Pace rank#1 of 2/s);
   assert.ok(result.shown.panel && result.shown.lines >= 2, `both on the map: ${JSON.stringify(result.shown)}`);
   assert.equal(result.after, false, 'Done takes them away');
+});
+
+test('routes panel: the ways gone more than once, each with its constellation, and on the map', { skip }, async () => {
+  await page.eval(`(() => {
+    const real = [...loaded.values()].map(e => e.track).find(x => x.metrics && x.metrics.moving && x.segments.flat().length > 10);
+    const again = { ...real, id: -2, name: 'Again', time: new Date(Date.parse(real.time) + 864e5).toISOString() };
+    loaded.set(-2, { track: again, layer: buildLayer(again) });
+    document.getElementById('repeat-box').open = true;
+    render();
+  })()`);
+  await page.waitFor(`document.querySelector('#repeat-list .repeat')`, { what: 'the route listed' });
+  const panel = await page.eval(`({
+    rows: document.querySelectorAll('#repeat-list .repeat').length,
+    facts: document.querySelector('#repeat-list .repeat small').textContent,
+    stars: document.querySelectorAll('#repeat-list .repeat .route-star').length,
+    count: document.getElementById('repeat-count').textContent,
+  })`);
+  assert.equal(panel.rows, 1);
+  assert.match(panel.facts, /^2 outings · last /);
+  assert.equal(panel.stars, 2, 'a star an outing');
+  assert.equal(panel.count, '(1)');
+  await page.eval(`document.getElementById('repeat-box').scrollIntoView()`);
+  await snap('routes-panel');
+  await page.eval(`document.querySelector('#repeat-list .repeat .link-button').click()`);
+  assert.ok(await page.eval(`Boolean(document.querySelector('.route-shown'))`), 'Show on map');
+  await page.eval(`document.querySelector('.route-shown button').click(); loaded.get(-2).layer.remove(); loaded.delete(-2); render()`);
+  await page.waitFor(`!document.querySelector('#repeat-list .repeat')`, { what: 'gone again once it is' });
+  await page.eval(`document.getElementById('repeat-box').open = false`);
 });
 
 test('year in review: new streets are the ones first run that year, and what it finished', { skip }, async () => {
