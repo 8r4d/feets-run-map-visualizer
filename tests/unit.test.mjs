@@ -496,3 +496,35 @@ test('coverage history: when each street was finished, and by which activity', (
   assert.equal(h.groups[long].by, 'rest');
   assert.equal(groups.filter((g, i) => g.done !== (h.groups[i].at !== undefined)).length, 0, 'finished exactly where Road Fill colours it done');
 });
+
+test('coverage: a cul-de-sac stub is done by reaching its end, from any direction', () => {
+  const { Coverage } = loadScripts(['coverage.js']);
+  const lat = 53.5, kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 111320;
+  const main = way(1, lat, -113.5, 'Holgate Place');
+  const junction = main.runs[0][10];
+  // metres east/north of the junction, as [lat, lon]
+  const at = (e, n) => [junction[0] + n / ky, junction[1] + e / kx];
+  // A 17 m spur heading south-east into the turning circle, off a node of the street.
+  const stub = { id: 2, name: '', cat: 'road', hood: 0, len: 17, runs: [[junction, at(12, -12)]] };
+  // A 100 m dead end heading south, off another node.
+  const longJunction = main.runs[0][18];
+  const longEnd = [longJunction[0] - 100 / ky, longJunction[1]];
+  const long = { id: 3, name: '', cat: 'road', hood: 0, len: 100,
+    runs: [[longJunction, [longJunction[0] - 50 / ky, longJunction[1]], longEnd]] };
+  const area = { data: { streets: [main, stub, long], hoods: [{ name: 'Hood' }] } };
+  const prep = Coverage.prepare(area);
+
+  let r = Coverage.compute(prep, [along(main)]);
+  assert.equal(r.fraction[0], 1);
+  assert.equal(r.fraction[1], 0, 'walking past the mouth of the cul-de-sac does not do the stub');
+
+  // Round the bulb, heading east then north-east: never along the stub.
+  const bulb = [[at(-15, -16), at(8, -14), at(20, -4)]];
+  r = Coverage.compute(prep, [along(main), bulb]);
+  assert.equal(r.fraction[1], 1, 'round the turning circle does the stub');
+
+  // Crossing the long dead end's far end, east-west: its end, not all of it.
+  const across = [[[longEnd[0], longEnd[1] - 15 / kx], [longEnd[0], longEnd[1] + 15 / kx]]];
+  r = Coverage.compute(prep, [across]);
+  assert.ok(r.fraction[2] > 0 && r.fraction[2] < 0.5, `long dead end: ${r.fraction[2]}`);
+});

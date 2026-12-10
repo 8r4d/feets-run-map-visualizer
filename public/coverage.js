@@ -8,12 +8,19 @@
 // done when DONE of its points are visited, which allows for GPS drift.
 // Streets marked unrunnable are left out entirely: they get no credit, can't
 // take credit from the street beside them, and don't count in the totals.
+//
+// Dead ends are the exception to heading the same way: the end of a street
+// no other street touches is visited from any direction, since you turn round
+// there (often round a turning circle, on the sidewalk). And a short dead-end
+// stub, like the spur OSM draws into a cul-de-sac bulb, is done when you reach
+// its end: it's too short to have run along it, heading its way, as well.
 const Coverage = (() => {
   const RADIUS = 20;
   const CELL = 25;        // grid cell size in metres; must be >= RADIUS
   const STEP = 10;        // metres between samples along a track
   const MAX_ANGLE = 40 * Math.PI / 180;
   const DONE = 0.9;
+  const STUB = 50;        // metres: a dead end this short is done when its end is reached
 
   // Projects to metres on a flat plane centred on the area, and indexes
   // every street point in a grid. excludedIds: OSM way ids marked unrunnable.
@@ -48,6 +55,26 @@ const Coverage = (() => {
       }
     });
     first[streets.length] = i;
+    // Dead ends: run ends no other point shares. Streets meet at shared OSM
+    // nodes, which osm.js keeps (rounded alike), so equal coordinates are a join.
+    const seen = new Map();
+    for (const s of streets) for (const r of s.runs) for (const [lat, lon] of r) {
+      const key = lat + ',' + lon;
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+    const free = new Uint8Array(n);   // a dead end: no heading needed
+    const stub = new Uint8Array(streets.length);
+    i = 0;
+    streets.forEach((s, w) => {
+      for (const run of s.runs) {
+        for (const end of [0, run.length - 1]) {
+          if (seen.get(run[end][0] + ',' + run[end][1]) !== 1) continue;
+          free[i + end] = 1;
+          if (s.len <= STUB) stub[w] = 1;
+        }
+        i += run.length;
+      }
+    });
     const excluded = new Uint8Array(streets.length);
     streets.forEach((s, w) => { excluded[w] = excludedIds.has(s.id) ? 1 : 0; });
     for (let k = 0; k < n; k++) {
@@ -63,7 +90,7 @@ const Coverage = (() => {
       minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon);
     }
     const pad = 0.001;  // ~100 m
-    return { area, excluded, lat0, lon0, kx, ky, x, y, angle, owner, first, grid, n,
+    return { area, excluded, lat0, lon0, kx, ky, x, y, angle, owner, first, free, stub, grid, n,
              bounds: [minLat - pad, minLon - pad, maxLat + pad, maxLon + pad] };
   }
 
@@ -79,7 +106,7 @@ const Coverage = (() => {
   // Marks the street points one activity's segments pass, in visited. onNew(k),
   // if given, hears of each point visited for the first time.
   function mark(prep, segments, visited, onNew) {
-    const { x, y, angle, owner, grid, kx, ky, lat0, lon0, bounds } = prep;
+    const { x, y, angle, owner, first, free, stub, grid, kx, ky, lat0, lon0, bounds } = prep;
     const nearby = [];
     const r2 = RADIUS * RADIUS;
 
@@ -93,19 +120,26 @@ const Coverage = (() => {
           if (!cell) continue;
           for (const k of cell) {
             const dx = x[k] - sx, dy = y[k] - sy, d = dx * dx + dy * dy;
-            if (d > r2 || !sameDirection(angle[k], heading)) continue;
+            if (d > r2 || (!free[k] && !sameDirection(angle[k], heading))) continue;
             nearby.push(k);
             if (d < bestD) { bestD = d; best = k; }
           }
         }
       }
       if (best < 0) return;
-      // Credit only the nearest street.
-      for (const k of nearby) {
-        if (owner[k] !== owner[best] || visited[k]) continue;
+      const w = owner[best];
+      const visit = k => {
+        if (visited[k]) return;
         visited[k] = 1;
         if (onNew) onNew(k);
+      };
+      // A short stub whose dead end is reached: all of it.
+      if (stub[w] && nearby.some(k => owner[k] === w && free[k])) {
+        for (let k = first[w]; k < first[w + 1]; k++) visit(k);
+        return;
       }
+      // Credit only the nearest street.
+      for (const k of nearby) if (owner[k] === w) visit(k);
     }
 
     for (const seg of segments) {

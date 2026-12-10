@@ -5,6 +5,14 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.35.1 — 2026-12-10
+
+- Road Fill: the end of a dead-end street counts from any direction, since
+  that's where you turn round. And a short stub (50 m or less), like the
+  spur OpenStreetMap draws into a cul-de-sac's turning circle, is done once
+  you reach its end: walking round the bulb on the sidewalk never heads along
+  it, so it used to stay unvisited however often you went.
+
 ## 1.35.0 — 2026-12-09
 
 - Road Fill can colour streets by when you finished them instead of how
