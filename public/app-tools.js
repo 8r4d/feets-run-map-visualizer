@@ -1008,3 +1008,129 @@ function stopSegmentPick() {
   segmentPick = null;
   render();
 }
+
+// --- Routes ---
+// Activities that went the same way (routes.js), for Year in review's
+// constellations and an activity's popup. Matching runs over every activity,
+// once each time they change.
+let routeCache = null;  // { key, match, byId, everyName }
+let routeShown = null;  // { layer, control }: a route's activities on the map
+
+function allRoutes() {
+  const tracks = [...loaded.values()].map(e => e.track).filter(x => x.segments && x.segments.length);
+  const key = tracks.map(x => x.id).join(',');
+  if (!routeCache || routeCache.key !== key) {
+    // routes.js is a file of its own: without it (not uploaded, say), no routes.
+    const match = typeof Routes === 'undefined' ? { routes: [], of: new Map() }
+      : Routes.match(tracks, x => (isRide(x) ? 'ride' : 'other'));
+    const everyName = new Map();
+    for (const x of tracks) if (x.name) everyName.set(x.name, (everyName.get(x.name) || 0) + 1);
+    routeCache = { key, match, byId: new Map(match.routes.map(r => [r.id, r])), everyName };
+  }
+  return routeCache.match;
+}
+
+// The route an activity is on, if it's been that way more than once.
+function routeOf(track) {
+  const { of } = allRoutes();
+  const route = of.has(track.id) ? routeCache.byId.get(of.get(track.id)) : null;
+  return route && route.tracks.length > 1 ? route : null;
+}
+
+const median = list => {
+  const s = [...list].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
+};
+const trackSpeed = x => (x.metrics && x.metrics.moving && x.distance ? x.distance / x.metrics.moving : null);
+
+// A route's name, from all its activities: theirs, when most of them share
+// one that's mostly used on this route and isn't one of Strava's made-up ones
+// (so "Parkrun" or "River loop", never "Morning Run"), otherwise its
+// distance and whether it comes back to its start.
+const STRAVA_NAME = /^(Morning|Afternoon|Evening|Lunch|Night) [A-Z][\w ]*$/;
+function routeName(route) {
+  allRoutes();
+  const { tracks } = route;
+  const names = new Map();
+  for (const x of tracks) if (x.name && !STRAVA_NAME.test(x.name)) names.set(x.name, (names.get(x.name) || 0) + 1);
+  const [top, count] = [...names].sort((a, b) => b[1] - a[1])[0] || [];
+  if (top && count >= tracks.length / 2 && count >= routeCache.everyName.get(top) / 2) return top;
+  const metres = median(tracks.map(x => x.distance));
+  const ends = tracks.map(x => {
+    const pts = x.segments.flat();
+    return Planner.distance(pts[0][0], pts[0][1], pts.at(-1)[0], pts.at(-1)[1]);
+  });
+  return median(ends) < 300 ? t('{distance} loop', { distance: statKm(metres) }) : t('{distance} one way', { distance: statKm(metres) });
+}
+
+// Where an activity stands on its route: { route, name, outing (1 = the
+// first time), total, rank (1 = fastest, of `timed`), timed, versus (text:
+// against the median of the others) }, or null if it's not on one.
+function routeStanding(track) {
+  const route = routeOf(track);
+  if (!route) return null;
+  const standing = { route, name: routeName(route), outing: route.tracks.indexOf(track) + 1, total: route.tracks.length };
+  const speed = trackSpeed(track);
+  const timed = route.tracks.filter(trackSpeed);
+  if (speed && timed.length > 1) {
+    standing.rank = 1 + timed.filter(x => trackSpeed(x) > speed).length;
+    standing.timed = timed.length;
+    const usual = median(timed.filter(x => x !== track).map(trackSpeed));
+    const ride = isRide(track);
+    // Seconds per km for a run or walk, metres per second for a ride; under a
+    // few seconds a km (or 0.5 km/h) is about the same.
+    const diff = ride ? speed - usual : 1000 / usual - 1000 / speed;
+    const text = ride ? Units.speed(Math.abs(diff)) : paceText(Math.abs(diff));
+    standing.versus = Math.abs(diff) < (ride ? 0.14 : 3) ? t('about your usual')
+      : diff > 0 ? t('{diff} faster than usual', { diff: text }) : t('{diff} slower than usual', { diff: text });
+  }
+  return standing;
+}
+
+// A route's activities on the map in their own colour (colour: an index into
+// --route-1..6), until Done: pointing at one says when it was, clicking it
+// opens its popup. tracks: which of them (e.g. a year's); all by default.
+function showRoute(route, tracks = route.tracks, colour = 0) {
+  hideRoute();
+  if (reviewDialog.open) reviewDialog.close();
+  if (mapMode !== 'tracks') setMode('tracks');
+  const stroke = getComputedStyle(document.documentElement).getPropertyValue(`--route-${(colour % 6) + 1}`).trim() || '#2a7ae2';
+  const layer = L.featureGroup().addTo(map);
+  for (const x of tracks) {
+    const when = x.time ? new Date(x.time).toLocaleDateString(undefined, { dateStyle: 'medium' }) : x.name;
+    for (const seg of x.segments) {
+      if (seg.length < 2) continue;
+      L.polyline(seg, { color: stroke, weight: 5, opacity: 0.6 })
+        .bindTooltip([when, speedText(x)].filter(Boolean).join(' · '), { sticky: true })
+        .on('click', e => trackPopup(x, e.latlng))
+        .addTo(layer);
+    }
+  }
+  map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 17 });
+  const panel = L.DomUtil.create('div', 'point-edit route-shown');
+  const title = document.createElement('strong');
+  title.textContent = routeName(route);
+  title.style.color = stroke;
+  const count = document.createElement('span');
+  count.textContent = tracks.length === route.tracks.length ? tn('{n} outing', '{n} outings', tracks.length)
+    : t('{n} of its {total} outings', { n: tracks.length, total: route.tracks.length });
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.textContent = t('Done');
+  done.onclick = hideRoute;
+  const row = document.createElement('div');
+  row.append(done);
+  panel.append(title, count, row);
+  L.DomEvent.disableClickPropagation(panel);
+  const control = L.control({ position: 'topright' });
+  control.onAdd = () => panel;
+  control.addTo(map);
+  routeShown = { layer, control };
+}
+
+function hideRoute() {
+  if (!routeShown) return;
+  routeShown.layer.remove();
+  routeShown.control.remove();
+  routeShown = null;
+}

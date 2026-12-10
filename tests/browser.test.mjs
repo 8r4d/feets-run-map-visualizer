@@ -689,6 +689,38 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.equal(await page.eval(`document.getElementById('review-nudge').hidden`), true, 'put away');
 });
 
+test('routes: an activity done again says where it stands on its route, and shows them all on the map', { skip }, async () => {
+  // A second, faster outing on the same way as a real one, for a while.
+  const result = await page.eval(`(() => {
+    const real = [...loaded.values()].map(e => e.track).find(x => x.metrics && x.metrics.moving && x.segments.flat().length > 10);
+    const again = { ...real, id: -1, name: 'Again', time: new Date(Date.parse(real.time) + 864e5).toISOString(),
+      metrics: { ...real.metrics, moving: Math.round(real.metrics.moving * 0.9) } };
+    loaded.set(-1, { track: again });
+    const s = routeStanding(again);
+    trackPopup(again, again.segments[0][0]);
+    return { outing: s.outing, total: s.total, rank: s.rank, versus: s.versus,
+      popupText: document.querySelector('.track-popup').textContent };
+  })()`);
+  await snap('route-popup');
+  result.shown = await page.eval(`(() => {
+    [...document.querySelectorAll('.track-popup button')].find(b => /Show all 2/.test(b.textContent)).click();
+    return { panel: document.querySelector('.route-shown')?.textContent, lines: routeShown.layer.getLayers().length };
+  })()`);
+  await snap('route-shown');
+  result.after = await page.eval(`(() => {
+    document.querySelector('.route-shown button').click();
+    loaded.delete(-1);
+    return Boolean(document.querySelector('.route-shown'));
+  })()`);
+  assert.equal(result.total, 2, 'the two are one route');
+  assert.equal(result.outing, 2, 'the second time');
+  assert.equal(result.rank, 1, 'and the faster');
+  assert.match(result.versus, /faster than usual/);
+  assert.match(result.popupText, /Route.*Outing2 of 2.*Pace rank#1 of 2/s);
+  assert.ok(result.shown.panel && result.shown.lines >= 2, `both on the map: ${JSON.stringify(result.shown)}`);
+  assert.equal(result.after, false, 'Done takes them away');
+});
+
 test('year in review: new streets are the ones first run that year, and what it finished', { skip }, async () => {
   // Two streets in one neighbourhood; one run along each, a year apart.
   const result = await page.eval(`(async () => {

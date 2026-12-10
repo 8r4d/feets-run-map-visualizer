@@ -815,6 +815,16 @@ function trackPopup(track, latlng) {
       fact(t('Best'), efforts.join(' · '));
     }
   }
+  // Its route, if it's been this way before or since (app-tools.js).
+  const standing = routeStanding(track);
+  if (standing) {
+    fact(t('Route'), standing.name);
+    fact(t('Outing'), t('{n} of {total}', { n: standing.outing, total: standing.total }));
+    if (standing.rank) {
+      fact(isRide(track) ? t('Speed rank') : t('Pace rank'),
+        [t('#{rank} of {total}', { rank: standing.rank, total: standing.timed }), standing.versus].join(' · '));
+    }
+  }
   box.append(title, sub, facts);
   const note = document.createElement('small');
   if (!m) note.textContent = t('Pace and elevation are still being worked out.');
@@ -833,6 +843,17 @@ function trackPopup(track, latlng) {
     });
   }
   box.append(notesButton(trackNoteInfo(track)));
+  if (standing) {
+    const all = document.createElement('button');
+    all.className = 'link-button';
+    all.type = 'button';
+    all.textContent = t('Show all {n} on the map', { n: standing.total });
+    all.onclick = () => {
+      map.closePopup(popup);
+      showRoute(standing.route);
+    };
+    box.append(all);
+  }
   const toRoute = document.createElement('button');
   toRoute.className = 'link-button';
   toRoute.type = 'button';

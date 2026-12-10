@@ -4443,6 +4443,23 @@ body.race-page {
   font-variant-numeric: tabular-nums;
 }
 
+.review-route figcaption .link-button {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 11px;
+}
+
+/* A route's activities on the map (showRoute in app-tools.js). */
+.route-shown strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-shown span {
+  color: var(--muted);
+}
+
 .review-route svg {
   display: block;
   width: 100%;

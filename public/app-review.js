@@ -432,45 +432,11 @@ async function reviewFingerprints(section, year, token) {
 // every activity, not just the year's, so a route is the same one every year.
 const ROUTE_PANELS = 6;
 const ROUTE_MIN = 3;  // times in the year before a route is drawn
-let routeCache = null;  // { key, match }: matching every activity again only when they change
-
-function allRoutes() {
-  const tracks = [...loaded.values()].map(e => e.track).filter(t => t.segments && t.segments.length);
-  const key = tracks.map(t => t.id).join(',');
-  if (!routeCache || routeCache.key !== key) routeCache = { key, match: Routes.match(tracks, t => (isRide(t) ? 'ride' : 'other')) };
-  return routeCache.match;
-}
-
-const median = list => {
-  const s = [...list].sort((a, b) => a - b);
-  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
-};
-
-// A route's name: its activities' own, when most of them share one that's
-// mostly used on this route and isn't one of Strava's made-up ones (so
-// "Parkrun" or "River loop", never "Morning Run"), otherwise its distance and
-// whether it comes back to its start.
-const STRAVA_NAME = /^(Morning|Afternoon|Evening|Lunch|Night) [A-Z][\w ]*$/;
-function routeName(tracks, everyName) {
-  const names = new Map();
-  for (const t of tracks) if (t.name && !STRAVA_NAME.test(t.name)) names.set(t.name, (names.get(t.name) || 0) + 1);
-  const [top, count] = [...names].sort((a, b) => b[1] - a[1])[0] || [];
-  if (top && count >= tracks.length / 2 && count >= everyName.get(top) / 2) return top;
-  const metres = median(tracks.map(t => t.distance));
-  const ends = tracks.map(t => {
-    const pts = t.segments.flat();
-    return Planner.distance(pts[0][0], pts[0][1], pts.at(-1)[0], pts.at(-1)[1]);
-  });
-  return median(ends) < 300 ? t('{distance} loop', { distance: statKm(metres) }) : t('{distance} one way', { distance: statKm(metres) });
-}
-
 function reviewRoutes(year) {
   const box = reviewEl('div', 'review-routes');
   const { routes } = allRoutes();
-  const everyName = new Map();
-  for (const e of loaded.values()) if (e.track.name) everyName.set(e.track.name, (everyName.get(e.track.name) || 0) + 1);
   const shown = routes
-    .map(r => ({ r, tracks: r.tracks.filter(x => trackYear(x) === year) }))
+    .map(route => ({ route, tracks: route.tracks.filter(x => trackYear(x) === year) }))
     .filter(x => x.tracks.length >= ROUTE_MIN)
     .sort((a, b) => b.tracks.length - a.tracks.length)
     .slice(0, ROUTE_PANELS);
@@ -487,7 +453,7 @@ function reviewRoutes(year) {
   const yearStart = Date.UTC(year, 0, 1), yearLength = Date.UTC(year + 1, 0, 1) - yearStart;
   const grid = reviewEl('div', 'review-route-grid');
 
-  shown.forEach(({ tracks }, n) => {
+  shown.forEach(({ route, tracks }, n) => {
     const speed = x => (x.metrics && x.metrics.moving ? x.distance / x.metrics.moving : null);
     const speeds = tracks.map(speed).filter(Boolean);
     const lo = Math.min(...speeds), hi = Math.max(...speeds);
@@ -556,13 +522,16 @@ function reviewRoutes(year) {
       change = isRide(tracks[0]) ? `${Units.speed(early)} → ${Units.speed(late)}`
         : `${paceText(1000 / early).split(' ')[0]} → ${paceText(1000 / late)}`;
     }
-    const name = routeName(tracks, everyName);
+    const name = routeName(route);
     svg.setAttribute('aria-label', `${name}: ${tn('{n} outing', '{n} outings', tracks.length)}`);
     const panel = reviewEl('figure', 'review-route');
     panel.style.setProperty('--route', `var(--route-${(n % 6) + 1})`);
     const caption = reviewEl('figcaption');
+    const show = reviewEl('button', 'link-button', t('Show on map'));
+    show.type = 'button';
+    show.onclick = () => showRoute(route, tracks, n);
     caption.append(reviewEl('strong', '', name),
-      reviewEl('small', '', [tn('{n} outing', '{n} outings', tracks.length), change].filter(Boolean).join(' · ')));
+      reviewEl('small', '', [tn('{n} outing', '{n} outings', tracks.length), change].filter(Boolean).join(' · ')), show);
     panel.append(caption, svg);
     grid.append(panel);
   });

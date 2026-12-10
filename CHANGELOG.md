@@ -5,6 +5,19 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.39.0 — 2026-12-10
+
+- An activity's popup says where it stands on its route, when you've been
+  that way more than once: the route's name, which time this was ("7 of
+  12"), and its pace rank there, against your usual ("#3 of 12 · 0:14 /km
+  faster than usual"). *Show all on the map* draws every outing on the
+  route in one colour; point at one for its date, click it for its popup,
+  and *Done* takes them away.
+- Each constellation in Year in review has *Show on map*, for that year's
+  outings on the route.
+- A route is now named from all its outings, not one year's, so it's called
+  the same everywhere.
+
 ## 1.38.0 — 2026-12-10
 
 - Year in review has *Fingerprints*: each month's longest outing as a small
