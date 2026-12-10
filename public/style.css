@@ -33,6 +33,13 @@
   --cal-2: #3987e5;
   --cal-3: #1c5cab;
   --cal-4: #0d366b;
+  /* Routes in Year in review's constellations: told apart, not ranked */
+  --route-1: #2a7ae2;
+  --route-2: #e8710a;
+  --route-3: #1e8e3e;
+  --route-4: #a142f4;
+  --route-5: #d93025;
+  --route-6: #12a4af;
 }
 
 :root[data-theme="dark"] {
@@ -59,6 +66,12 @@
   --cal-2: #3987e5;
   --cal-3: #86b6ef;
   --cal-4: #d3e5fb;
+  --route-1: #7ab0ff;
+  --route-2: #ffa24d;
+  --route-3: #5bc97a;
+  --route-4: #c58af9;
+  --route-5: #ff7b72;
+  --route-6: #4fd1d9;
 }
 
 /* Palettes, picked beside the title (app.js). Each season has a light and a
@@ -4358,6 +4371,67 @@ body.race-page {
 .review-ring .review-readout {
   margin-top: 6px;
   text-align: center;
+}
+
+/* Routes you came back to (reviewRoutes): a constellation per route. */
+.review-route-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.review-route {
+  margin: 0;
+  padding: 8px 10px 4px;
+  background: var(--surface-2);
+  border-radius: 8px;
+}
+
+.review-route figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.review-route figcaption strong {
+  font-size: 13px;
+  color: var(--route);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-route figcaption small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-route svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+
+.review-route .route-line {
+  stroke: var(--route);
+  stroke-opacity: 0.35;
+  stroke-width: 0.8;
+}
+
+.review-route .route-star {
+  fill: var(--route);
+}
+
+.review-route .route-mark {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.2;
+  pointer-events: none;
+}
+
+.review-routes .review-readout {
+  margin-top: 6px;
 }
 
 .review-list {

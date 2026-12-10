@@ -644,6 +644,15 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.equal(ring.years.at(-1), year, 'the year shown is the outer ring');
   assert.ok(ring.bars > 0 && ring.bars === ring.expected, `a bar per activity (${ring.bars} of ${ring.expected})`);
   assert.match(ring.readout, /\d/, `pointing at a bar names its activity: ${ring.readout}`);
+  // Routes you came back to: a constellation per route done three times that year, or a note.
+  const routes = await page.eval(`(() => {
+    const { routes } = allRoutes();
+    const repeated = routes.filter(r => r.tracks.filter(x => trackYear(x) === ${year}).length >= 3).length;
+    return { repeated, panels: document.querySelectorAll('.review-route').length,
+      note: Boolean(document.querySelector('.review-routes > .review-note')) };
+  })()`);
+  assert.equal(routes.panels, Math.min(6, routes.repeated), 'a panel per repeated route');
+  if (!routes.repeated) assert.ok(routes.note, 'a note when nothing was repeated');
   await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'the new streets and the game, worked out' });
   await snap('review');
   // The picture: a portrait PNG with something drawn in it.
@@ -655,6 +664,8 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
     fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, 'review-picture.png'), Buffer.from(png.split(',')[1], 'base64'));
     await page.eval(`document.querySelector('.review-ring').scrollIntoView()`);
     await snap('review-ring');
+    await page.eval(`document.querySelector('.review-routes').scrollIntoView()`);
+    await snap('review-routes');
     await page.eval(`document.getElementById('review-content').scrollTop = 99999`);
     await snap('review-end');
   }

@@ -319,6 +319,155 @@ function reviewRing(year) {
   return box;
 }
 
+// --- Routes you came back to ---
+// Constellations: the year's most repeated routes (routes.js), one small
+// panel each, every activity on it a star. Across is the date in the year,
+// up is faster (ranked within the route), a bigger star went further, and
+// lines (a minimum spanning tree) join each route's stars. Matching runs over
+// every activity, not just the year's, so a route is the same one every year.
+const ROUTE_PANELS = 6;
+const ROUTE_MIN = 3;  // times in the year before a route is drawn
+let routeCache = null;  // { key, match }: matching every activity again only when they change
+
+function allRoutes() {
+  const tracks = [...loaded.values()].map(e => e.track).filter(t => t.segments && t.segments.length);
+  const key = tracks.map(t => t.id).join(',');
+  if (!routeCache || routeCache.key !== key) routeCache = { key, match: Routes.match(tracks, t => (isRide(t) ? 'ride' : 'other')) };
+  return routeCache.match;
+}
+
+const median = list => {
+  const s = [...list].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
+};
+
+// A route's name: its activities' own, when most of them share one that's
+// mostly used on this route and isn't one of Strava's made-up ones (so
+// "Parkrun" or "River loop", never "Morning Run"), otherwise its distance and
+// whether it comes back to its start.
+const STRAVA_NAME = /^(Morning|Afternoon|Evening|Lunch|Night) [A-Z][\w ]*$/;
+function routeName(tracks, everyName) {
+  const names = new Map();
+  for (const t of tracks) if (t.name && !STRAVA_NAME.test(t.name)) names.set(t.name, (names.get(t.name) || 0) + 1);
+  const [top, count] = [...names].sort((a, b) => b[1] - a[1])[0] || [];
+  if (top && count >= tracks.length / 2 && count >= everyName.get(top) / 2) return top;
+  const metres = median(tracks.map(t => t.distance));
+  const ends = tracks.map(t => {
+    const pts = t.segments.flat();
+    return Planner.distance(pts[0][0], pts[0][1], pts.at(-1)[0], pts.at(-1)[1]);
+  });
+  return median(ends) < 300 ? t('{distance} loop', { distance: statKm(metres) }) : t('{distance} one way', { distance: statKm(metres) });
+}
+
+function reviewRoutes(year) {
+  const box = reviewEl('div', 'review-routes');
+  const { routes } = allRoutes();
+  const everyName = new Map();
+  for (const e of loaded.values()) if (e.track.name) everyName.set(e.track.name, (everyName.get(e.track.name) || 0) + 1);
+  const shown = routes
+    .map(r => ({ r, tracks: r.tracks.filter(x => trackYear(x) === year) }))
+    .filter(x => x.tracks.length >= ROUTE_MIN)
+    .sort((a, b) => b.tracks.length - a.tracks.length)
+    .slice(0, ROUTE_PANELS);
+  if (!shown.length) {
+    box.append(reviewEl('p', 'review-note', t('Go the same way three times in a year to see it here.')));
+    return box;
+  }
+
+  const hint = t('Point at a star for its activity.');
+  const readout = reviewEl('small', 'review-readout', hint);
+  const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const describe = x => [date(x.time), x.name, statKm(x.distance), speedText(x)].filter(Boolean).join(' · ');
+  const W = 200, H = 120, PAD = 12;
+  const yearStart = Date.UTC(year, 0, 1), yearLength = Date.UTC(year + 1, 0, 1) - yearStart;
+  const grid = reviewEl('div', 'review-route-grid');
+
+  shown.forEach(({ tracks }, n) => {
+    const speed = x => (x.metrics && x.metrics.moving ? x.distance / x.metrics.moving : null);
+    const speeds = tracks.map(speed).filter(Boolean);
+    const lo = Math.min(...speeds), hi = Math.max(...speeds);
+    const longest = Math.max(...tracks.map(x => x.distance));
+    const stars = tracks.map(x => {
+      const s = speed(x);
+      const up = s && hi > lo ? (s - lo) / (hi - lo) : 0.5;
+      return {
+        x: PAD + ((Date.parse(x.time) - yearStart) / yearLength) * (W - 2 * PAD),
+        y: H - PAD - up * (H - 2 * PAD),
+        r: 1.6 + 2.4 * Math.sqrt(x.distance / longest),
+        bright: s ? 0.45 + 0.55 * up : 0.35,
+        track: x,
+      };
+    });
+
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+    // Prim's minimum spanning tree over the stars.
+    const joined = new Set([0]);
+    while (joined.size < stars.length) {
+      let best = null;
+      for (const i of joined) {
+        for (let j = 0; j < stars.length; j++) {
+          if (joined.has(j)) continue;
+          const d = Math.hypot(stars[i].x - stars[j].x, stars[i].y - stars[j].y);
+          if (!best || d < best.d) best = { i, j, d };
+        }
+      }
+      joined.add(best.j);
+      const [a, b] = [stars[best.i], stars[best.j]];
+      svg.append(svgEl('line', { x1: a.x.toFixed(1), y1: a.y.toFixed(1), x2: b.x.toFixed(1), y2: b.y.toFixed(1), class: 'route-line' }));
+    }
+    for (const s of stars) {
+      svg.append(svgEl('circle', { cx: s.x.toFixed(1), cy: s.y.toFixed(1), r: s.r.toFixed(1), class: 'route-star', 'fill-opacity': s.bright.toFixed(2) }));
+    }
+    const mark = svgEl('circle', { class: 'route-mark', r: 6, visibility: 'hidden' });
+    svg.append(mark);
+    const pick = event => {
+      const m = svg.getScreenCTM();
+      if (!m) return;
+      const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(m.inverse());
+      let best = null;
+      for (const s of stars) {
+        const d = Math.hypot(s.x - p.x, s.y - p.y);
+        if (d < 14 && (!best || d < best.d)) best = { s, d };
+      }
+      mark.setAttribute('visibility', best ? 'visible' : 'hidden');
+      if (best) {
+        mark.setAttribute('cx', best.s.x.toFixed(1));
+        mark.setAttribute('cy', best.s.y.toFixed(1));
+      }
+      readout.textContent = best ? describe(best.s.track) : hint;
+    };
+    svg.addEventListener('pointermove', pick);
+    svg.addEventListener('pointerdown', pick);
+    svg.addEventListener('pointerleave', () => mark.setAttribute('visibility', 'hidden'));
+
+    // Faster or slower over the year: the median pace of its first half of
+    // outings against its second half.
+    const timed = tracks.filter(speed);
+    let change = '';
+    if (timed.length >= 4) {
+      const half = Math.floor(timed.length / 2);
+      const [early, late] = [timed.slice(0, half), timed.slice(-half)].map(list => median(list.map(speed)));
+      // "5:31 → 5:07 /km", the unit once.
+      change = isRide(tracks[0]) ? `${Units.speed(early)} → ${Units.speed(late)}`
+        : `${paceText(1000 / early).split(' ')[0]} → ${paceText(1000 / late)}`;
+    }
+    const name = routeName(tracks, everyName);
+    svg.setAttribute('aria-label', `${name}: ${tn('{n} outing', '{n} outings', tracks.length)}`);
+    const panel = reviewEl('figure', 'review-route');
+    panel.style.setProperty('--route', `var(--route-${(n % 6) + 1})`);
+    const caption = reviewEl('figcaption');
+    caption.append(reviewEl('strong', '', name),
+      reviewEl('small', '', [tn('{n} outing', '{n} outings', tracks.length), change].filter(Boolean).join(' · ')));
+    panel.append(caption, svg);
+    grid.append(panel);
+  });
+
+  box.append(grid,
+    reviewEl('p', 'review-note', t('Each star is an outing: across is the date, higher is faster, bigger went further.')),
+    readout);
+  return box;
+}
+
 // The ring on a canvas, for the picture: its layout scaled into a square of
 // side size at (x, y). Always on the dark, in the picture's orange: pace from
 // dim (slower) to bright (faster).
@@ -505,6 +654,7 @@ async function renderReview(year) {
     headline,
     reviewSection(t('Month by month'), reviewMonths(run.months, year)),
     reviewSection(t('Around the year'), reviewRing(year)),
+    reviewSection(t('Routes you came back to'), reviewRoutes(year)),
     reviewSection(t('Records'), records),
     exploring,
     game,

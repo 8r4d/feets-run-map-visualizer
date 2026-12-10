@@ -528,3 +528,40 @@ test('coverage: a cul-de-sac stub is done by reaching its end, from any directio
   r = Coverage.compute(prep, [across]);
   assert.ok(r.fraction[2] > 0 && r.fraction[2] < 0.5, `long dead end: ${r.fraction[2]}`);
 });
+
+// --- Routes ---
+
+test('routes: the same way (either direction, with GPS wobble) is one route; elsewhere, a ride or too short is not', () => {
+  const { Routes } = loadScripts(['routes.js']);
+  const lat0 = 53.5, lon0 = -113.5, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 111320;
+  // A line through points given in metres east and north, wobbled by up to `wobble` metres.
+  let seed = 3;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const line = (pts, wobble = 0) => [pts.map(([e, n]) => [lat0 + (n + (rnd() - 0.5) * 2 * wobble) / ky, lon0 + (e + (rnd() - 0.5) * 2 * wobble) / kx])];
+  // A 1.6 km by 0.8 km loop, with a point every 50 m.
+  const loopPts = [];
+  for (let e = 0; e < 1600; e += 50) loopPts.push([e, 0]);
+  for (let n = 0; n < 800; n += 50) loopPts.push([1600, n]);
+  for (let e = 1600; e > 0; e -= 50) loopPts.push([e, 800]);
+  for (let n = 800; n >= 0; n -= 50) loopPts.push([0, n]);
+  const elsewhere = loopPts.map(([e, n]) => [e + 5000, n]);
+  const day = d => new Date(Date.UTC(2026, 0, d)).toISOString();
+  const tracks = [
+    { id: 1, time: day(1), sport: 'Run', segments: line(loopPts) },
+    { id: 2, time: day(3), sport: 'Run', segments: line(loopPts, 15) },
+    { id: 3, time: day(5), sport: 'Run', segments: line([...loopPts].reverse(), 15) },
+    { id: 4, time: day(7), sport: 'Run', segments: line(elsewhere, 10) },
+    { id: 5, time: day(9), sport: 'Ride', segments: line(loopPts, 10) },
+    { id: 6, time: day(11), sport: 'Run', segments: line([[0, 0], [150, 0]]) },
+    // Half the loop: too little of it to be the same route.
+    { id: 7, time: day(13), sport: 'Run', segments: line(loopPts.slice(0, 40), 10) },
+  ];
+  const { routes, of } = Routes.match(tracks, t => (/Ride/.test(t.sport) ? 'ride' : 'foot'));
+  assert.equal(of.get(1), of.get(2), 'wobbled');
+  assert.equal(of.get(1), of.get(3), 'reversed');
+  assert.notEqual(of.get(4), of.get(1), 'elsewhere');
+  assert.notEqual(of.get(5), of.get(1), 'a ride on the same loop is matched with rides');
+  assert.equal(of.has(6), false, 'too short to be a route');
+  assert.notEqual(of.get(7), of.get(1), 'half the loop');
+  assert.deepEqual([...routes.find(r => r.id === of.get(1)).tracks.map(t => t.id)], [1, 2, 3], 'oldest first');
+});

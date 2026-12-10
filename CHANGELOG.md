@@ -5,6 +5,18 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.37.0 — 2026-12-10
+
+- Year in review has *Routes you came back to*: the year's most repeated
+  routes (three times or more, up to six), each as a constellation. Every
+  outing on the route is a star: across is the date, higher is faster,
+  bigger went further, and lines join each route's stars. Each says how
+  many times, and its pace early in the year against later on. A route is
+  named after its activities when they share a name of their own, otherwise
+  by its distance ("5.2 km loop").
+- Activities are the same route when their lines cover nearly the same
+  100 m squares, either way round (routes.js). Rides are matched with rides.
+
 ## 1.36.1 — 2026-12-10
 
 - Year in review's *Save image* picture has the ring of the year in its
