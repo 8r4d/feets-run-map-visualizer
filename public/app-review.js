@@ -366,8 +366,9 @@ function reviewRing(year) {
 // it (api.php's track_shapes): a bar's height is the elevation there above
 // the run's lowest point, on one scale for all of them so a hilly run stands
 // taller than a flat one, and its colour is the pace along that stretch,
-// ranked against every stretch shown, slow (light) to fast (strong). Shapes
-// are fetched once each and kept. The page draws them as SVG, the picture
+// ranked against every stretch shown, slow (light) to fast (strong). Where
+// the file has heart rates, a lower one is drawn fainter (ranked the same
+// way); without them, bars are solid. Shapes are fetched once each and kept. The page draws them as SVG, the picture
 // (drawPrints) on a canvas, both from fingerprintLayout().
 const FINGERPRINTS = 12;
 const shapeCache = new Map();  // track id -> bins or null
@@ -408,8 +409,9 @@ function fingerprintTracks(year, pick = fingerprintPick()) {
 }
 
 // The glyphs for tracks, their shapes fetched first: [{ track, bars: [{
-// height (0-1, above the floor), pace (0-1, slow to fast, or null) }] }],
-// leaving out any without a shape. Rejects if the shapes can't be fetched.
+// height (0-1, above the floor), pace (0-1, slow to fast, or null), effort
+// (0-1, heart rate low to high, or null) }] }], leaving out any without a
+// shape. Rejects if the shapes can't be fetched.
 async function fingerprintLayout(tracks) {
   const missing = tracks.filter(x => !shapeCache.has(x.id)).map(x => x.id);
   if (missing.length) {
@@ -429,15 +431,17 @@ async function fingerprintLayout(tracks) {
     f.speeds = f.bins.map(b => (b[1] ? stretch / b[1] : null));
     for (const v of f.speeds) if (v) speeds.push(v);
   }
-  speeds.sort((a, b) => a - b);
-  const rank = v => {
-    let lo = 0, hi = speeds.length;
+  // Where v falls among sorted values, 0 (lowest) to 1 (highest).
+  const ranker = sorted => v => {
+    let lo = 0, hi = sorted.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (speeds[mid] < v) lo = mid + 1; else hi = mid;
+      if (sorted[mid] < v) lo = mid + 1; else hi = mid;
     }
-    return speeds.length > 1 ? lo / (speeds.length - 1) : 0.5;
+    return sorted.length > 1 ? lo / (sorted.length - 1) : 0.5;
   };
+  const rank = ranker(speeds.sort((a, b) => a - b));
+  const effort = ranker(shown.flatMap(f => f.bins.map(b => b[2]).filter(Boolean)).sort((a, b) => a - b));
   return shown.map(f => {
     const e = f.bins.map(b => b[0]);
     const known = e.filter(v => v !== null);
@@ -445,7 +449,11 @@ async function fingerprintLayout(tracks) {
     return {
       track: f.track,
       // A stretch without an elevation takes its neighbour's.
-      bars: f.bins.map((b, i) => ({ height: ((e[i] ?? e[i - 1] ?? e[i + 1] ?? low) - low) / tallest, pace: f.speeds[i] ? rank(f.speeds[i]) : null })),
+      bars: f.bins.map((b, i) => ({
+        height: ((e[i] ?? e[i - 1] ?? e[i + 1] ?? low) - low) / tallest,
+        pace: f.speeds[i] ? rank(f.speeds[i]) : null,
+        effort: b[2] ? effort(b[2]) : null,
+      })),
     };
   });
 }
@@ -453,6 +461,9 @@ async function fingerprintLayout(tracks) {
 // A glyph's label: its month for each month's longest, otherwise its day.
 const fingerprintLabel = (x, pick) => new Date(x.time).toLocaleDateString(undefined,
   pick === 'monthly' ? { month: 'short' } : { month: 'short', day: 'numeric' });
+
+// A bar's opacity for its heart rate's place (0-1): never so faint it's lost.
+const printOpacity = effort => 0.45 + 0.55 * effort;
 
 async function reviewFingerprints(section, year, token) {
   const pick = fingerprintPick();
@@ -496,6 +507,7 @@ async function reviewFingerprints(section, year, token) {
       const h = FLOOR + b.height * (H - FLOOR - 1);
       const bar = svgEl('rect', { x: (i * step + (step - BAR) / 2).toFixed(2), y: (H - h).toFixed(2), width: BAR, height: h.toFixed(2), rx: 0.6, class: 'print-bar' });
       bar.style.fill = b.pace !== null ? `color-mix(in srgb, var(--cal-4) ${Math.round(15 + b.pace * 85)}%, var(--cal-1))` : 'var(--border-strong)';
+      if (b.effort !== null) bar.style.opacity = printOpacity(b.effort).toFixed(2);
       svg.append(bar);
     });
     const x = f.track;
@@ -521,9 +533,11 @@ async function reviewFingerprints(section, year, token) {
     });
     grid.append(cell);
   }
+  const hearts = shown.some(f => f.bars.some(b => b.effort !== null));
   section.replaceChildren(section.firstChild, picker,
     shown.length ? grid : reviewEl('p', 'review-note', t('None of these this year.')),
-    reviewEl('p', 'review-note', t('Each is an outing: its shape is the hills, its colour the pace along the way.')),
+    reviewEl('p', 'review-note', t('Each is an outing: its shape is the hills, its colour the pace along the way.')
+      + (hearts ? ' ' + t('Fainter: a lower heart rate.') : '')),
     shown.length ? readout : '');
 }
 
@@ -548,9 +562,11 @@ function drawPrints(ctx, shown, box, pick) {
         const dim = [110, 70, 30], bright = [255, 214, 150];
         ctx.fillStyle = `rgb(${dim.map((d, k) => Math.round(d + (bright[k] - d) * b.pace)).join(', ')})`;
       }
+      ctx.globalAlpha = b.effort !== null ? printOpacity(b.effort) : 1;
       ctx.beginPath();
       ctx.roundRect(x0 + i * step + (step - bar) / 2, base - h, bar, h, bar / 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     });
     ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     ctx.font = font(Math.round(cellH * 0.1));

@@ -250,6 +250,16 @@ test("track shapes: 28 stretches of elevation and moving time, for fingerprints;
   assert.ok(eles.length >= 20 && eles.every((v, i) => !i || v >= eles[i - 1]), `climbing all the way: ${eles}`);
   assert.equal(bins.reduce((sum, b) => sum + (b[1] || 0), 0), 354, 'the moving time, shared out');
   assert.equal(shapes[999999], undefined, 'no such track');
+  // Heart rates, as Garmin's GPX extension has them: rising along the way.
+  const hr = gpxText({ n: 60, step: 20, seconds: 6 }).replace(/<\/trkpt>/g, (() => {
+    let i = 0;
+    return () => `<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${120 + i++}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>`;
+  })());
+  const { body: { id: hrId } } = await a.client.call('add', trackBody(hr));
+  const hrBins = (await a.client.call('track_shapes', undefined, `&ids=${hrId},${id}`)).body.shapes;
+  const beats = hrBins[hrId].map(b => b[2]);
+  assert.ok(beats.every(v => v >= 120 && v <= 180) && beats.every((v, i) => !i || v >= beats[i - 1]), `heart rates: ${beats}`);
+  assert.ok(shapes[id].every(b => b[2] === null), 'none in a file without');
   assert.deepEqual((await b.client.call('track_shapes', undefined, `&ids=${id}`)).body.shapes, {}, "not someone else's");
 });
 

@@ -988,6 +988,7 @@ I18n.add('fr', {
   "Show all {n} on the map": "Voir les {n} sur la carte",
   "{n} of its {total} outings": "{n} de ses {total} sorties",
   "Fingerprints": "Empreintes",
+  "Fainter: a lower heart rate.": "Plus pâle : un rythme cardiaque plus bas.",
   "Picture": "Image",
   "Map and ring": "Carte et anneau",
   "Ring": "Anneau",

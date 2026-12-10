@@ -65,7 +65,11 @@ test('FIT activity: points, heights, times, sport', () => {
   const [, lat, lon, ele, time] = pts[0];
   assert.ok(Math.abs(lat - 49.3107) < 1e-4 && Math.abs(lon - -123.1417) < 1e-4, `first point ${lat},${lon}`);
   assert.equal(Number(ele), 10);
-  assert.equal(time, '2026-10-01T15:00:03Z');
+  assert.equal(time, '2026-10-01T15:00:03Z');  // Heart rates, where the watch recorded them, as Garmin's GPX has them.
+  assert.match(gpx, /xmlns:gpxtpx="http:\/\/www.garmin.com\/xmlschemas\/TrackPointExtension\/v1"/);
+  const beats = [...gpx.matchAll(/<gpxtpx:hr>(\d+)<\/gpxtpx:hr>/g)].map(m => Number(m[1]));
+  assert.equal(beats.length, 201, 'one a point');
+  assert.ok(beats.every(b => b > 40 && b < 230), `plausible: ${Math.min(...beats)}-${Math.max(...beats)}`);
 });
 
 test('FIT course: its name, no times', () => {
@@ -600,4 +604,23 @@ test("page script: no two files declare the same top-level name (a later functio
   }
   assert.ok(files.length > 10, `found the page script (${files.length} files)`);
   assert.deepEqual(twice, []);
+});
+
+test("coverage: where the area's boundary cut a street, its end isn't a dead end", () => {
+  const { Coverage } = loadScripts(['coverage.js']);
+  const lat = 53.5, kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 111320;
+  const main = way(1, lat, -113.5, 'Holgate Place');
+  const junction = main.runs[0][10];
+  const at = (e, n) => [junction[0] + n / ky, junction[1] + e / kx];
+  const spur = extra => ({ id: 2, name: '', cat: 'road', hood: 0, len: 17, runs: [[junction, at(12, -12)]], ...extra });
+  // Is the spur's far end (its last point) taken for a dead end?
+  const deadEnd = (stub, boundary) => {
+    const prep = Coverage.prepare({ data: { streets: [main, stub], hoods: [{ name: 'Hood' }], boundary } });
+    return { free: prep.free[prep.first[2] - 1] === 1, stub: prep.stub[1] === 1 };
+  };
+  const farAway = [[at(-500, -500), at(500, -500)]];
+  assert.deepEqual(deadEnd(spur(), farAway), { free: true, stub: true }, 'a real dead end');
+  assert.deepEqual(deadEnd(spur({ cut: [[0, 1]] }), farAway), { free: false, stub: false }, 'osm.js says the boundary cut it');
+  // An area fetched before osm.js kept cut: the boundary running just past its end.
+  assert.deepEqual(deadEnd(spur(), [[at(-200, -30), at(200, -30)]]), { free: false, stub: false }, 'the boundary is right there');
 });

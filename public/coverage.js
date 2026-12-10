@@ -10,7 +10,8 @@
 // take credit from the street beside them, and don't count in the totals.
 //
 // Dead ends are the exception to heading the same way: the end of a street
-// no other street touches is visited from any direction, since you turn round
+// no other street touches (and the area's boundary didn't cut) is visited
+// from any direction, since you turn round
 // there (often round a turning circle, on the sidewalk). And a short dead-end
 // stub, like the spur OSM draws into a cul-de-sac bulb, is done when you reach
 // its end: it's too short to have run along it, heading its way, as well.
@@ -21,6 +22,7 @@ const Coverage = (() => {
   const MAX_ANGLE = 40 * Math.PI / 180;
   const DONE = 0.9;
   const STUB = 50;        // metres: a dead end this short is done when its end is reached
+  const CUT_NEAR = 40;    // metres: an end this close to the area's boundary was cut by it, not a dead end
 
   // Projects to metres on a flat plane centred on the area, and indexes
   // every street point in a grid. excludedIds: OSM way ids marked unrunnable.
@@ -57,6 +59,20 @@ const Coverage = (() => {
     first[streets.length] = i;
     // Dead ends: run ends no other point shares. Streets meet at shared OSM
     // nodes, which osm.js keeps (rounded alike), so equal coordinates are a join.
+    // Not where the area's boundary cut the street: osm.js says which ends it
+    // cut (s.cut); for areas fetched before it did, an end within CUT_NEAR of
+    // the boundary is taken to be one.
+    const boundary = [];  // its segments, in metres: [ax, ay, bx, by]
+    for (const line of (area.data.boundary || [])) {
+      for (let k = 1; k < line.length; k++) {
+        boundary.push([(line[k - 1][1] - lon0) * kx, (line[k - 1][0] - lat0) * ky, (line[k][1] - lon0) * kx, (line[k][0] - lat0) * ky]);
+      }
+    }
+    const nearBoundary = (px, py) => boundary.some(([ax, ay, bx, by]) => {
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      const f = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+      return Math.hypot(ax + f * dx - px, ay + f * dy - py) < CUT_NEAR;
+    });
     const seen = new Map();
     for (const s of streets) for (const r of s.runs) for (const [lat, lon] of r) {
       const key = lat + ',' + lon;
@@ -66,14 +82,15 @@ const Coverage = (() => {
     const stub = new Uint8Array(streets.length);
     i = 0;
     streets.forEach((s, w) => {
-      for (const run of s.runs) {
-        for (const end of [0, run.length - 1]) {
-          if (seen.get(run[end][0] + ',' + run[end][1]) !== 1) continue;
+      s.runs.forEach((run, r) => {
+        [0, run.length - 1].forEach((end, which) => {
+          if (seen.get(run[end][0] + ',' + run[end][1]) !== 1) return;
+          if (s.cut ? s.cut[r] && s.cut[r][which] : nearBoundary(x[i + end], y[i + end])) return;
           free[i + end] = 1;
           if (s.len <= STUB) stub[w] = 1;
-        }
+        });
         i += run.length;
-      }
+      });
     });
     const excluded = new Uint8Array(streets.length);
     streets.forEach((s, w) => { excluded[w] = excludedIds.has(s.id) ? 1 : 0; });

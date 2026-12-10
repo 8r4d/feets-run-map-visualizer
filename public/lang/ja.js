@@ -962,6 +962,7 @@ I18n.add('ja', {
   "Show all {n} on the map": "{n} 回すべてを地図に表示",
   "{n} of its {total} outings": "{total} 回中 {n} 回",
   "Fingerprints": "フィンガープリント",
+  "Fainter: a lower heart rate.": "薄いほど心拍数が低い。",
   "Picture": "画像",
   "Map and ring": "地図と輪",
   "Ring": "輪",

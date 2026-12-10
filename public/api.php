@@ -44,7 +44,7 @@
 //                                      {metrics: {id: metrics}, remaining}
 //   GET  api.php?action=track_profile&id=ID  {profile: [[km, metres]] or null}
 //   GET  api.php?action=track_shapes&ids=1,2  up to 24 activities' shapes in 28 stretches, for fingerprints:
-//                                      {shapes: {id: [[elevation or null, moving seconds or null], ...] or null}}
+//                                      {shapes: {id: [[elevation, moving seconds, heart rate] (each or null), ...] or null}}
 //   GET  api.php?action=track_points&id=ID   every point in the GPX, for removing stray ones and for ghost
 //                                      races: {points: [[lat, lon, segment, time (Unix seconds, or null)]]}
 //   POST api.php?action=track_edit&id=ID     {remove: [point indexes, as in track_points]}: takes those points out of
@@ -1257,7 +1257,7 @@ function haversine(float $lat1, float $lon1, float $lat2, float $lon2): float {
 }
 
 // The track points of a GPX, one at a time: [segment, lat, lon, ele|null,
-// time|null, offset, length], segment counting up from 0 at each <trkseg>, and
+// time|null, offset, length, heart rate|null], segment counting up from 0 at each <trkseg>, and
 // offset and length the <trkpt> element's place in the text. Matched one small
 // piece at a time, so a long file needs little memory and doesn't hit PCRE's limits.
 function gpx_points(string $gpx): Generator {
@@ -1276,7 +1276,9 @@ function gpx_points(string $gpx): Generator {
         $body = $m[3][0] ?? '';
         $ele = preg_match('#<ele>\s*([-+\d.eE]+)\s*</ele>#', $body, $e) ? (float) $e[1] : null;
         $time = preg_match('#<time>\s*([^<]+?)\s*</time>#', $body, $t) ? strtotime($t[1]) : false;
-        yield [$segment, (float) $lat[1], (float) $lon[1], $ele, $time === false ? null : $time, $m[0][1], strlen($m[0][0])];
+        // Heart rate: <gpxtpx:hr> as Garmin writes it, or <hr> in any namespace.
+        $hr = preg_match('#<(?:[\w-]+:)?hr>\s*(\d+(?:\.\d+)?)\s*</#', $body, $h) && (float) $h[1] > 0 ? (float) $h[1] : null;
+        yield [$segment, (float) $lat[1], (float) $lon[1], $ele, $time === false ? null : $time, $m[0][1], strlen($m[0][0]), $hr];
     }
 }
 
@@ -1285,9 +1287,9 @@ function gpx_points(string $gpx): Generator {
 // the moving seconds counted on reaching it. The line only moves on once a
 // point is MIN_STEP from the last one it moved to, so GPS jitter (standing
 // still, or wobbling either side of the path) doesn't add distance or moving
-// time. Returns [dist, times, eles, moved].
+// time. Returns [dist, times, eles, moved, heart rates].
 function gpx_line(string $gpx): array {
-    $dist = $times = $eles = $moved = [];
+    $dist = $times = $eles = $moved = $hrs = [];
     $total = 0.0;
     $anchor = null;  // [segment, lat, lon, ele, time]
     foreach (gpx_points($gpx) as $point) {
@@ -1310,28 +1312,35 @@ function gpx_line(string $gpx): array {
         $times[] = $time;
         $eles[] = $ele;
         $moved[] = $step;
+        $hrs[] = $point[7] ?? null;
     }
-    return [$dist, $times, $eles, $moved];
+    return [$dist, $times, $eles, $moved, $hrs];
 }
 
 // An activity's shape in SHAPE_BINS equal stretches of distance, for Year in
 // review's fingerprints: per stretch [mean elevation (metres) or null,
-// moving seconds or null]. Null for a file without the distance to split.
+// moving seconds or null, mean heart rate or null]. Null for a file without
+// the distance to split.
 const SHAPE_BINS = 28;
 function gpx_shape(string $gpx): ?array {
-    [$dist, $times, $eles, $moved] = gpx_line($gpx);
+    [$dist, $times, $eles, $moved, $hrs] = gpx_line($gpx);
     $length = $dist ? end($dist) : 0;
     if ($length < 100) {
         return null;
     }
     $timed = count(array_filter($times, fn ($t) => $t !== null)) >= count($times) / 2;
     $ele = array_fill(0, SHAPE_BINS, [0.0, 0]);
+    $hr = array_fill(0, SHAPE_BINS, [0.0, 0]);
     $secs = array_fill(0, SHAPE_BINS, 0);
     foreach ($dist as $k => $d) {
         $b = min(SHAPE_BINS - 1, (int) floor($d / $length * SHAPE_BINS));
         if ($eles[$k] !== null) {
             $ele[$b][0] += $eles[$k];
             $ele[$b][1]++;
+        }
+        if ($hrs[$k] !== null) {
+            $hr[$b][0] += $hrs[$k];
+            $hr[$b][1]++;
         }
         $secs[$b] += $moved[$k];
     }
@@ -1340,6 +1349,7 @@ function gpx_shape(string $gpx): ?array {
         $bins[] = [
             $ele[$b][1] ? round($ele[$b][0] / $ele[$b][1], 1) : null,
             $timed && $secs[$b] > 0 ? (int) round($secs[$b]) : null,
+            $hr[$b][1] ? (int) round($hr[$b][0] / $hr[$b][1]) : null,
         ];
     }
     return $bins;
@@ -1950,11 +1960,12 @@ function strava_activities_after(array $account, int $after): array {
     return ['rateLimited' => false, 'list' => $batch, 'full' => count($batch) === $perPage || $page > 1];
 }
 
-function strava_gpx(string $name, int $start, array $latlng, array $times, array $altitudes): string {
+function strava_gpx(string $name, int $start, array $latlng, array $times, array $altitudes, array $heartrates = []): string {
     $x = fn($s) => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
     $iso = fn($t) => gmdate('Y-m-d\TH:i:s\Z', $t);
     $out = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
-        . '<gpx version="1.1" creator="feets (imported from Strava)" xmlns="http://www.topografix.com/GPX/1/1">' . "\n"
+        . '<gpx version="1.1" creator="feets (imported from Strava)" xmlns="http://www.topografix.com/GPX/1/1"'
+        . ' xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">' . "\n"
         . '  <metadata><name>' . $x($name) . '</name><time>' . $iso($start) . "</time></metadata>\n"
         . '  <trk><name>' . $x($name) . "</name><trkseg>\n";
     foreach ($latlng as $i => [$lat, $lon]) {
@@ -1964,6 +1975,10 @@ function strava_gpx(string $name, int $start, array $latlng, array $times, array
         }
         if (isset($times[$i])) {
             $out .= '<time>' . $iso($start + $times[$i]) . '</time>';
+        }
+        if (!empty($heartrates[$i])) {  // where Garmin's GPX puts it
+            $out .= '<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>' . (int) $heartrates[$i]
+                . '</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>';
         }
         $out .= "</trkpt>\n";
     }
@@ -1987,7 +2002,8 @@ function strava_save(int $userId, array $activity, array $streams): ?array {
         'track_time' => gmdate('Y-m-d\TH:i:s\Z', $start),
         'geometry' => simplify_geometry([$latlng], []),
     ];
-    $gpx = strava_gpx($name, $start, $latlng, $streams['time']['data'] ?? [], $streams['altitude']['data'] ?? []);
+    $gpx = strava_gpx($name, $start, $latlng, $streams['time']['data'] ?? [], $streams['altitude']['data'] ?? [],
+        $streams['heartrate']['data'] ?? []);
     [$metrics, $profile] = gpx_metrics($gpx);
     $row['metrics'] = json_encode($metrics);
     try {
@@ -2056,7 +2072,7 @@ function strava_import_activity(int $userId, array $account, array $activity): a
         return [null, false];  // already imported, e.g. by a webhook event
     }
     [$status, $streams] = strava_api($account, "/activities/{$activity['id']}/streams",
-        ['keys' => 'latlng,time,altitude', 'key_by_type' => 'true']);
+        ['keys' => 'latlng,time,altitude,heartrate', 'key_by_type' => 'true']);
     if ($status === 429) {
         return [null, true];
     }

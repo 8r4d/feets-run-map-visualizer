@@ -13,12 +13,15 @@ const Convert = (() => {
   // XML-safe text.
   const x = s => String(s).replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`);
 
-  // GPX from segments of points { lat, lon, ele?, time? (ms) }.
+  // GPX from segments of points { lat, lon, ele?, time? (ms), hr? (beats a
+  // minute) }. Heart rate goes where Garmin's GPX puts it, in its
+  // TrackPointExtension, which api.php (and most apps) read.
   function gpx({ name, sport, time, segments }) {
     const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const lines = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<gpx version="1.1" creator="feets (converted)" xmlns="http://www.topografix.com/GPX/1/1">',
+      '<gpx version="1.1" creator="feets (converted)" xmlns="http://www.topografix.com/GPX/1/1"'
+        + ' xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">',
       `  <metadata><name>${x(name)}</name>${time ? `<time>${iso(time)}</time>` : ''}</metadata>`,
       `  <trk><name>${x(name)}</name>${sport ? `<type>${x(sport)}</type>` : ''}`,
     ];
@@ -28,6 +31,7 @@ const Convert = (() => {
         lines.push(`      <trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">`
           + (p.ele != null ? `<ele>${p.ele.toFixed(1)}</ele>` : '')
           + (p.time != null ? `<time>${iso(p.time)}</time>` : '')
+          + (p.hr ? `<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${Math.round(p.hr)}</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>` : '')
           + '</trkpt>');
       }
       lines.push('    </trkseg>');
@@ -54,7 +58,9 @@ const Convert = (() => {
         if (isNaN(lat) || isNaN(lon)) continue;  // indoors, or before a GPS fix
         const ele = num(tp, 'AltitudeMeters');
         const time = Date.parse((first(tp, 'Time') || {}).textContent);
-        seg.push({ lat, lon, ele: isNaN(ele) ? null : ele, time: isNaN(time) ? null : time });
+        const bpm = first(tp, 'HeartRateBpm');
+        const hr = bpm ? num(bpm, 'Value') : NaN;
+        seg.push({ lat, lon, ele: isNaN(ele) ? null : ele, time: isNaN(time) ? null : time, hr: hr > 0 ? hr : null });
       }
       if (seg.length > 1) segments.push(seg);
     }
@@ -69,7 +75,7 @@ const Convert = (() => {
   }
 
   // --- FIT ---
-  // Only what feets needs: records (position, height, time), the session's
+  // Only what feets needs: records (position, height, time, heart rate), the session's
   // sport, and a course's name. See the FIT SDK's Profile.xlsx for the numbers.
   const FIT_EPOCH = Date.UTC(1989, 11, 31);  // FIT times are seconds since then
   const SEMICIRCLE = 180 / 2 ** 31;          // positions are in semicircles
@@ -171,6 +177,7 @@ const Convert = (() => {
           lon: values[1] * SEMICIRCLE,
           ele: raw != null ? raw / 5 - 500 : null,
           time: values[253] != null ? FIT_EPOCH + values[253] * 1000 : null,
+          hr: values[3] || null,  // heart_rate, beats a minute
         });
       } else if (def.global === MSG.SESSION && sport === null) {
         sport = values[5];

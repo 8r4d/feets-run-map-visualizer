@@ -42,8 +42,9 @@ function athlete(id, firstname = 'Test', lastname = 'Runner') {
   return a;
 }
 
-// An activity with a route going north from `start`, `n` points 20 m and 6 s apart.
-function activity(a, { id, name = 'Morning Run', sport = 'Run', at, manual = false, route = true, idStr = false, start = [49.28, -123.12], n = 30 }) {
+// An activity with a route going north from `start`, `n` points 20 m and 6 s
+// apart, with a heart rate unless `hr` is false.
+function activity(a, { id, name = 'Morning Run', sport = 'Run', at, manual = false, route = true, idStr = false, start = [49.28, -123.12], n = 30, hr = true }) {
   const act = {
     id: BigInt(id), name, sport_type: sport, type: sport, start_date: new Date(at).toISOString().replace('.000', ''),
     distance: (n - 1) * 20, manual, map: { summary_polyline: route ? 'abc' : '' },
@@ -51,6 +52,7 @@ function activity(a, { id, name = 'Morning Run', sport = 'Run', at, manual = fal
       latlng: { data: Array.from({ length: n }, (_, i) => [+(start[0] + (i * 20) / 111320).toFixed(6), start[1]]) },
       time: { data: Array.from({ length: n }, (_, i) => i * 6) },
       altitude: { data: Array.from({ length: n }, (_, i) => 10 + i) },
+      ...(hr ? { heartrate: { data: Array.from({ length: n }, (_, i) => 120 + i) } } : {}),
     },
   };
   if (idStr) act.id_str = String(act.id);
@@ -131,7 +133,10 @@ const server = http.createServer(async (req, res) => {
     // Matched by the id's exact digits: a rounded id finds nothing.
     const act = m && a.activities.find(x => String(x.id) === m[1]);
     if (!act) return send(404, { message: 'Record Not Found' });
-    return send(200, m[2] ? act.streams : summary(act));
+    if (!m[2]) return send(200, summary(act));
+    // Only the streams asked for, as Strava sends.
+    const keys = (url.searchParams.get('keys') || '').split(',');
+    return send(200, Object.fromEntries(Object.entries(act.streams).filter(([k]) => keys.includes(k))));
   }
   send(404, { message: 'Not found' });
 });
@@ -220,7 +225,7 @@ test('strava: import brings in activities with routes, once, keeping ids past 2^
   const { client } = await member();
   const a = athlete('5002');
   activity(a, { id: '1001', name: 'Small id', at: day(1) });
-  activity(a, { id: '9007199254740993', name: 'Past 2^53', at: day(2), sport: 'Walk' });  // 2^53 + 1: a JS number would round it
+  activity(a, { id: '9007199254740993', name: 'Past 2^53', at: day(2), sport: 'Walk', hr: false });  // 2^53 + 1: a JS number would round it
   activity(a, { id: HUGE, name: 'Past 2^63', at: day(3) });
   activity(a, { id: TOP, name: 'Near the top', at: day(4), idStr: true });
   activity(a, { id: '1002', name: 'Typed in', at: day(5), manual: true });
@@ -237,6 +242,10 @@ test('strava: import brings in activities with routes, once, keeping ids past 2^
   assert.equal(byName['Past 2^53'].sport, 'Walk');
   assert.equal(sql(`SELECT GROUP_CONCAT(strava_id ORDER BY strava_id) FROM tracks WHERE strava_id IN (1001, 9007199254740993, ${HUGE}, ${TOP})`),
     `1001,9007199254740993,${HUGE},${TOP}`);
+  // Heart rates, where Strava has them, kept in the GPX as Garmin's extension.
+  const hrs = id => Number(sql(`SELECT (LENGTH(gpx) - LENGTH(REPLACE(gpx, '<gpxtpx:hr>', ''))) / LENGTH('<gpxtpx:hr>') FROM tracks WHERE strava_id = ${id}`));
+  assert.equal(hrs(1001), 30, 'a heart rate on every point');
+  assert.equal(hrs('9007199254740993'), 0, 'none without');
 
   // Again: nothing new.
   const again = await syncAll(client);

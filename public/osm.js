@@ -6,10 +6,13 @@
 // An area is an OSM administrative boundary (e.g. a neighbourhood). Its data:
 //   boundary: [[[lat, lon], ...], ...]   the boundary's member ways, as lines
 //   hoods:    [{name, lines}]            finer boundaries inside it, e.g. neighbourhoods
-//   streets:  [{id, name, cat, hood, len, runs}]
+//   streets:  [{id, name, cat, hood, len, runs, cut}]
 // where cat is road, path or trail, hood indexes hoods (-1 if none), len is in
 // metres, and runs are the parts of the OSM way inside the boundary, with a
-// point at least every SPACING metres.
+// point at least every SPACING metres. cut, only where the boundary cut the
+// way, says which ends of each run it cut: [[start, end], ...] as 0 or 1, so
+// coverage.js doesn't take a cut end for a dead end. (Areas fetched before
+// cut was kept have none; coverage.js looks for the boundary instead.)
 const OSM = (() => {
   // The main Overpass server and a mirror (overpass.kumi.systems stopped
   // answering in October 2026), unless feets-config.php lists others (useServers).
@@ -261,25 +264,39 @@ const OSM = (() => {
       if (way.type !== 'way') continue;
       const cat = category(way.tags || {});
       if (!cat) continue;
-      // Keep the parts of the way inside the boundary.
+      // Keep the parts of the way inside the boundary, and which of their
+      // ends the boundary cut.
       const runs = [];
       let run = [];
+      let outside = false;  // a point before this run was outside
       for (const pt of way.geometry || []) {
         if (pt && contains(area, pt.lat, pt.lon)) {
+          if (!run.length) run.cutStart = outside ? 1 : 0;
           run.push([pt.lat, pt.lon]);
-        } else if (run.length) {
-          runs.push(run);
-          run = [];
+        } else {
+          outside = true;
+          if (run.length) {
+            run.cutEnd = 1;
+            runs.push(run);
+            run = [];
+          }
         }
       }
-      if (run.length) runs.push(run);
-      const kept = runs.filter(r => r.length >= 2).map(densify);
+      if (run.length) {
+        run.cutEnd = 0;
+        runs.push(run);
+      }
+      const whole = runs.filter(r => r.length >= 2);
+      const kept = whole.map(densify);
       if (!kept.length) continue;
+      const cut = whole.map(r => [r.cutStart, r.cutEnd]);
       let len = 0;
       for (const r of kept) for (let i = 1; i < r.length; i++) len += distance(r[i - 1][0], r[i - 1][1], r[i][0], r[i][1]);
       const middle = kept[0][Math.floor(kept[0].length / 2)];
       const hood = hoodPolygons.findIndex(p => contains(p, middle[0], middle[1]));
-      streets.push({ id: way.id, name: (way.tags && way.tags.name) || '', cat, hood, len: Math.round(len), runs: kept });
+      const street = { id: way.id, name: (way.tags && way.tags.name) || '', cat, hood, len: Math.round(len), runs: kept };
+      if (cut.some(([a, b]) => a || b)) street.cut = cut;
+      streets.push(street);
     }
     if (streets.length > 15000) throw new Error('That area is too big. Pick a smaller one, like a neighbourhood.');
     return { name: found.name || `OSM area ${osmId}`, data: { boundary, hoods, streets } };

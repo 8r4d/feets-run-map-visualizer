@@ -962,6 +962,7 @@ I18n.add('zh', {
   "Show all {n} on the map": "在地图上显示全部 {n} 次",
   "{n} of its {total} outings": "共 {total} 次中的 {n} 次",
   "Fingerprints": "指纹",
+  "Fainter: a lower heart rate.": "越淡：心率越低。",
   "Picture": "图片",
   "Map and ring": "地图和环",
   "Ring": "环",

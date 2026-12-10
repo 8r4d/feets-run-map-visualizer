@@ -5,6 +5,23 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.41.0 — 2026-12-10
+
+- Heart rate is kept: activities imported from Strava from now on bring
+  their heart rate, and FIT and TCX files keep theirs when they're turned
+  into GPX (GPX files with heart rates already had them). It's stored in
+  the GPX the way Garmin's are, so a downloaded GPX has it too.
+- Fingerprints show it: a stretch with a lower heart rate is fainter. Runs
+  without heart rates stay solid. Activities imported from Strava before
+  this have none; their GPX isn't rewritten, so any stray points you
+  removed stay removed.
+- Road Fill: where an area's boundary cuts through a street, that end is no
+  longer taken for a dead end (see 1.35.1), so passing near it from any
+  direction doesn't count it. Areas fetched from now on say exactly where
+  the boundary cut; for those added before, an end within 40 m of the
+  boundary counts as cut. *Refresh from OpenStreetMap* gets the exact
+  version.
+
 ## 1.40.0 — 2026-12-10
 
 - Year in review's *Save image* has a choice of picture, beside it: *Map
