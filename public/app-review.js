@@ -201,14 +201,15 @@ const svgEl = (tag, attrs = {}) => {
   return el;
 };
 
-function reviewRing(year) {
+// Where everything in the ring goes, in a SIZE-square box, for the page
+// (reviewRing, as SVG) and the picture (drawRing): null without activities.
+function ringLayout(year) {
   const years = reviewYears().filter(y => y <= year).sort((a, b) => a - b).slice(-RING_YEARS);
   const tracks = [...loaded.values()].map(e => e.track)
     .filter(t => t.distance > 0 && years.includes(trackYear(t)));
-  const box = reviewEl('div', 'review-ring');
-  if (!tracks.length) return box;
+  if (!tracks.length) return null;
 
-  // Pace as a share from slowest (0) to fastest (1) of its kind; null without times.
+  // Pace as a share from slowest (0) to fastest (1) of its kind; none without times.
   const speed = t => (t.metrics && t.metrics.moving ? t.distance / t.metrics.moving : null);
   const share = new Map();
   for (const ride of [true, false]) {
@@ -228,43 +229,50 @@ function reviewRing(year) {
     const a = (deg - 90) * Math.PI / 180;
     return [C + r * Math.cos(a), C + r * Math.sin(a)];
   };
-  const fixed = n => n.toFixed(1);
 
-  const svg = svgEl('svg', { viewBox: `0 0 ${SIZE} ${SIZE}`, role: 'img' });
-  // Month spokes and initials, and each year's circle and label.
-  for (let m = 0; m < 12; m++) {
+  const months = Array.from({ length: 12 }, (_, m) => {
     const start = angle(dayOf(new Date(year, m, 1)), year);
-    const [x1, y1] = point(start, base(0) - 2), [x2, y2] = point(start, OUTER + 4);
-    svg.append(svgEl('line', { x1: fixed(x1), y1: fixed(y1), x2: fixed(x2), y2: fixed(y2), class: 'ring-spoke' }));
-    const middle = angle(dayOf(new Date(year, m, 15)), year);
-    const [lx, ly] = point(middle, OUTER + 16);
-    const label = svgEl('text', { x: fixed(lx), y: fixed(ly), class: 'ring-month' });
-    label.textContent = new Date(year, m, 1).toLocaleDateString(undefined, { month: 'narrow' });
-    svg.append(label);
-  }
-  years.forEach((y, i) => {
-    svg.append(svgEl('circle', { cx: C, cy: C, r: base(i), class: 'ring-base' }));
-    const label = svgEl('text', { x: C, y: fixed(C - base(i) - Math.min(band, 24) / 2), class: y === year ? 'ring-year shown' : 'ring-year' });
-    label.textContent = String(y);
-    svg.append(label);
+    return {
+      spoke: [point(start, base(0) - 2), point(start, OUTER + 4)],
+      at: point(angle(dayOf(new Date(year, m, 15)), year), OUTER + 16),
+      text: new Date(year, m, 1).toLocaleDateString(undefined, { month: 'narrow' }),
+    };
   });
-
+  const rings = years.map((y, i) => ({ year: y, r: base(i), at: [C, C - base(i) - Math.min(band, 24) / 2] }));
   // The bars, longest first, so a short one on the same day still shows.
-  const bars = [];
-  const barEnds = (t, i) => {
+  const bars = [...tracks].sort((a, b) => b.distance - a.distance).map(t => {
+    const ring = years.indexOf(trackYear(t));
     const deg = angle(dayOf(new Date(t.time)) + 0.5, trackYear(t));
     const length = Math.max(2, Math.sqrt(t.distance / longest) * (band - 6));
-    return [point(deg, base(i) + 2), point(deg, base(i) + 2 + length), deg];
+    return { t, ring, deg, share: share.get(t), from: point(deg, base(ring) + 2), to: point(deg, base(ring) + 2 + length) };
+  });
+  return { year, years, SIZE, C, band, base, months, rings, bars };
+}
+
+function reviewRing(year) {
+  const box = reviewEl('div', 'review-ring');
+  const layout = ringLayout(year);
+  if (!layout) return box;
+  const { years, SIZE, C, band, base, months, rings, bars } = layout;
+  const fixed = n => n.toFixed(1);
+  const line = ([x1, y1], [x2, y2], cls) => svgEl('line', { x1: fixed(x1), y1: fixed(y1), x2: fixed(x2), y2: fixed(y2), class: cls });
+  const text = ([x, y], cls, content) => {
+    const el = svgEl('text', { x: fixed(x), y: fixed(y), class: cls });
+    el.textContent = content;
+    return el;
   };
-  for (const t of [...tracks].sort((a, b) => b.distance - a.distance)) {
-    const i = years.indexOf(trackYear(t));
-    const [[x1, y1], [x2, y2], deg] = barEnds(t, i);
-    const s = share.get(t);
-    const line = svgEl('line', { x1: fixed(x1), y1: fixed(y1), x2: fixed(x2), y2: fixed(y2), class: 'ring-bar' });
-    line.style.stroke = s === undefined ? 'var(--border-strong)'
-      : `color-mix(in srgb, var(--cal-4) ${Math.round(15 + s * 85)}%, var(--cal-1))`;
-    svg.append(line);
-    bars.push({ t, ring: i, deg });
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${SIZE} ${SIZE}`, role: 'img' });
+  for (const m of months) svg.append(line(...m.spoke, 'ring-spoke'), text(m.at, 'ring-month', m.text));
+  for (const r of rings) {
+    svg.append(svgEl('circle', { cx: C, cy: C, r: r.r, class: 'ring-base' }),
+      text(r.at, r.year === year ? 'ring-year shown' : 'ring-year', String(r.year)));
+  }
+  for (const b of bars) {
+    const el = line(b.from, b.to, 'ring-bar');
+    el.style.stroke = b.share === undefined ? 'var(--border-strong)'
+      : `color-mix(in srgb, var(--cal-4) ${Math.round(15 + b.share * 85)}%, var(--cal-1))`;
+    svg.append(el);
   }
   const mark = svgEl('line', { class: 'ring-mark', visibility: 'hidden' });
   svg.append(mark);
@@ -296,7 +304,7 @@ function reviewRing(year) {
       readout.textContent = hint;
       return;
     }
-    const [[x1, y1], [x2, y2]] = barEnds(best.b.t, best.b.ring);
+    const { from: [x1, y1], to: [x2, y2] } = best.b;
     for (const [k, v] of Object.entries({ x1, y1, x2, y2 })) mark.setAttribute(k, fixed(v));
     mark.setAttribute('visibility', 'visible');
     readout.textContent = describe(best.b.t);
@@ -309,6 +317,55 @@ function reviewRing(year) {
     reviewEl('span', 'review-ring-length', t('longer bar: further')));
   box.append(svg, key, readout);
   return box;
+}
+
+// The ring on a canvas, for the picture: its layout scaled into a square of
+// side size at (x, y). Always on the dark, in the picture's orange: pace from
+// dim (slower) to bright (faster).
+function drawRing(ctx, layout, x, y, size) {
+  const k = size / layout.SIZE;
+  const at = ([px, py]) => [x + px * k, y + py * k];
+  const font = (px, weight = 500) => `${weight} ${Math.round(px * k)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  const stroke = (a, b, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width * k;
+    ctx.beginPath();
+    ctx.moveTo(...at(a));
+    ctx.lineTo(...at(b));
+    ctx.stroke();
+  };
+  const mix = s => {
+    const dim = [110, 70, 30], bright = [255, 214, 150];
+    return `rgb(${dim.map((d, i) => Math.round(d + (bright[i] - d) * s)).join(', ')})`;
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.setLineDash([2 * k, 3 * k]);
+  for (const m of layout.months) stroke(...m.spoke, 'rgba(255, 255, 255, 0.14)', 0.6);
+  ctx.setLineDash([]);
+  for (const r of layout.rings) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 0.6 * k;
+    ctx.beginPath();
+    ctx.arc(...at([layout.C, layout.C]), r.r * k, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  for (const b of layout.bars) stroke(b.from, b.to, b.share === undefined ? 'rgba(255, 255, 255, 0.3)' : mix(b.share), 1.7);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.font = font(11);
+  for (const m of layout.months) ctx.fillText(m.text, ...at(m.at));
+  for (const r of layout.rings) {
+    const shown = r.year === layout.year;
+    ctx.font = font(shown ? 10 : 9, shown ? 700 : 500);
+    ctx.fillStyle = shown ? '#ffffff' : 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = '#0f1115';  // a halo, so the bars beside it don't run into it
+    ctx.lineWidth = 3 * k;
+    ctx.strokeText(String(r.year), ...at(r.at));
+    ctx.fillText(String(r.year), ...at(r.at));
+  }
+  ctx.restore();
 }
 
 // Where the year's activities were: groups of activities starting within
@@ -520,13 +577,18 @@ function reviewPicture() {
   ctx.drawImage(art, 0, 40);
 
   const font = (size, weight = 600) => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  // Bottom right: the year round its ring. Bottom left: the year and its
+  // biggest numbers, one above the other.
+  const ring = ringLayout(year);
+  if (ring) drawRing(ctx, ring, 540, 800, 520);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
   ctx.font = font(96, 800);
   ctx.fillText(String(year), 72, 900);
-  const yearWidth = ctx.measureText(String(year)).width;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
   ctx.font = font(36, 500);
-  ctx.fillText(t('in feets'), 72 + yearWidth + 24, 900);
+  ctx.fillText(t('in feets'), 72, 950);
 
   const s = run.stats;
   const numbers = [
@@ -536,13 +598,14 @@ function reviewPicture() {
     game && game.xp && game.xp.gained ? [`+${game.xp.gained.toLocaleString()}`, t('XP earned')] : s.climb ? [Units.height(s.climb.metres), t('climbed')] : null,
   ].filter(Boolean);
   numbers.forEach(([value, label], i) => {
-    const x = 72 + (i % 2) * 480, y = 1030 + Math.floor(i / 2) * 150;
+    const y = 1040 + i * 74;
     ctx.fillStyle = '#ffb347';
-    ctx.font = font(64, 800);
-    ctx.fillText(value, x, y);
+    ctx.font = font(48, 800);
+    ctx.fillText(value, 72, y);
+    const width = ctx.measureText(value).width;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.font = font(30, 500);
-    ctx.fillText(label, x, y + 44);
+    ctx.font = font(26, 500);
+    ctx.fillText(label, 72 + width + 14, y);
   });
   // The site's own name, from feets-config.php (see app-start.js), when it has one.
   if (document.title && document.title !== 'feets') {

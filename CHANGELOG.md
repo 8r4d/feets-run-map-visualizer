@@ -5,6 +5,12 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.36.1 — 2026-12-10
+
+- Year in review's *Save image* picture has the ring of the year in its
+  bottom corner, in the picture's orange, with the year and its numbers
+  beside it.
+
 ## 1.36.0 — 2026-12-10
 
 - Year in review has *Around the year*: every activity as a short bar round
