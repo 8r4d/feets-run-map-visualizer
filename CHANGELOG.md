@@ -5,6 +5,15 @@ A new feature bumps MINOR, a fix bumps PATCH, and a change that breaks
 existing data or setups bumps MAJOR. The version shows in the sidebar's
 About box (`public/index.html`); keep it and this file in step.
 
+## 1.36.0 — 2026-12-10
+
+- Year in review has *Around the year*: every activity as a short bar round
+  a ring, at its day (1 January at the top, going clockwise). A longer bar
+  went further; its colour is its pace, from slower (light) to faster
+  (strong), next to other activities of the same kind. The year shown is the
+  outer ring, with up to three earlier years inside it. Point at a bar, or
+  tap it, to see which activity it was.
+
 ## 1.35.1 — 2026-12-10
 
 - Road Fill: the end of a dead-end street counts from any direction, since

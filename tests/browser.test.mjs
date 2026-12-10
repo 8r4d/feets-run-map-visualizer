@@ -631,6 +631,19 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   assert.ok(tiles.some(text => text.startsWith(String(want)) && /activit/.test(text)), `${want} activities in ${tiles.join(' | ')}`);
   assert.equal(await page.eval(`document.querySelectorAll('.review-bar').length`), 12, 'a bar for each month');
   assert.equal(await page.eval(`document.querySelectorAll('.review-bar.best').length`), 1, 'the best month labelled');
+  // Around the year: a bar per activity in the rings' years, and pointing at one names it.
+  const ring = await page.eval(`(() => {
+    const years = [...document.querySelectorAll('.ring-year')].map(el => Number(el.textContent));
+    const expected = [...loaded.values()].filter(e => e.track.distance > 0 && years.includes(trackYear(e.track))).length;
+    const bar = document.querySelector('.ring-bar');
+    const r = bar.getBoundingClientRect();
+    bar.ownerSVGElement.dispatchEvent(new PointerEvent('pointermove', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+    return { years, bars: document.querySelectorAll('.ring-bar').length, expected,
+      readout: document.querySelector('.review-ring .review-readout').textContent };
+  })()`);
+  assert.equal(ring.years.at(-1), year, 'the year shown is the outer ring');
+  assert.ok(ring.bars > 0 && ring.bars === ring.expected, `a bar per activity (${ring.bars} of ${ring.expected})`);
+  assert.match(ring.readout, /\d/, `pointing at a bar names its activity: ${ring.readout}`);
   await page.waitFor(`!document.querySelector('.review-wait')`, { what: 'the new streets and the game, worked out' });
   await snap('review');
   // The picture: a portrait PNG with something drawn in it.
@@ -640,6 +653,8 @@ test('year in review: the year\'s numbers, months, records and a picture; the ca
   if (process.env.FEETS_SCREENSHOTS) {
     const png = await page.eval(`reviewPicture().toDataURL('image/png')`);
     fs.writeFileSync(path.join(process.env.FEETS_SCREENSHOTS, 'review-picture.png'), Buffer.from(png.split(',')[1], 'base64'));
+    await page.eval(`document.querySelector('.review-ring').scrollIntoView()`);
+    await snap('review-ring');
     await page.eval(`document.getElementById('review-content').scrollTop = 99999`);
     await snap('review-end');
   }

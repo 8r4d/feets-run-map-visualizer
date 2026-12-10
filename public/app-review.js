@@ -186,6 +186,131 @@ function reviewMonths(months, year) {
   return box;
 }
 
+// The year as a ring: each activity a short bar out from its year's circle,
+// at its day (the top is 1 January, going clockwise). Bar length is distance
+// (square-rooted, so one long day doesn't flatten the rest), colour is pace
+// from slow (light) to fast (strong), ranked against activities of the same
+// kind, so rides don't make every run look slow. The year shown is the outer
+// ring, with up to RING_YEARS - 1 earlier years inside it, oldest innermost.
+// Pointing at (or tapping) a bar says what it was.
+const RING_YEARS = 4;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+
+function reviewRing(year) {
+  const years = reviewYears().filter(y => y <= year).sort((a, b) => a - b).slice(-RING_YEARS);
+  const tracks = [...loaded.values()].map(e => e.track)
+    .filter(t => t.distance > 0 && years.includes(trackYear(t)));
+  const box = reviewEl('div', 'review-ring');
+  if (!tracks.length) return box;
+
+  // Pace as a share from slowest (0) to fastest (1) of its kind; null without times.
+  const speed = t => (t.metrics && t.metrics.moving ? t.distance / t.metrics.moving : null);
+  const share = new Map();
+  for (const ride of [true, false]) {
+    const kind = tracks.filter(t => isRide(t) === ride && speed(t)).sort((a, b) => speed(a) - speed(b));
+    kind.forEach((t, i) => share.set(t, kind.length > 1 ? i / (kind.length - 1) : 0.5));
+  }
+
+  const SIZE = 400, C = SIZE / 2, OUTER = 172, INNER = 64, GAP = 14;  // GAP: degrees left at the top for the years
+  const band = (OUTER - INNER) / years.length;
+  const base = i => OUTER - (years.length - i) * band;  // ring i's circle, oldest (0) innermost
+  const longest = Math.max(...tracks.map(t => t.distance));
+  const dayOf = date => (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(date.getFullYear(), 0, 1)) / 864e5;
+  const daysIn = y => (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / 864e5;
+  // Degrees clockwise from the top for a (fractional) day of year y.
+  const angle = (day, y) => GAP / 2 + (day / daysIn(y)) * (360 - GAP);
+  const point = (deg, r) => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)];
+  };
+  const fixed = n => n.toFixed(1);
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${SIZE} ${SIZE}`, role: 'img' });
+  // Month spokes and initials, and each year's circle and label.
+  for (let m = 0; m < 12; m++) {
+    const start = angle(dayOf(new Date(year, m, 1)), year);
+    const [x1, y1] = point(start, base(0) - 2), [x2, y2] = point(start, OUTER + 4);
+    svg.append(svgEl('line', { x1: fixed(x1), y1: fixed(y1), x2: fixed(x2), y2: fixed(y2), class: 'ring-spoke' }));
+    const middle = angle(dayOf(new Date(year, m, 15)), year);
+    const [lx, ly] = point(middle, OUTER + 16);
+    const label = svgEl('text', { x: fixed(lx), y: fixed(ly), class: 'ring-month' });
+    label.textContent = new Date(year, m, 1).toLocaleDateString(undefined, { month: 'narrow' });
+    svg.append(label);
+  }
+  years.forEach((y, i) => {
+    svg.append(svgEl('circle', { cx: C, cy: C, r: base(i), class: 'ring-base' }));
+    const label = svgEl('text', { x: C, y: fixed(C - base(i) - Math.min(band, 24) / 2), class: y === year ? 'ring-year shown' : 'ring-year' });
+    label.textContent = String(y);
+    svg.append(label);
+  });
+
+  // The bars, longest first, so a short one on the same day still shows.
+  const bars = [];
+  const barEnds = (t, i) => {
+    const deg = angle(dayOf(new Date(t.time)) + 0.5, trackYear(t));
+    const length = Math.max(2, Math.sqrt(t.distance / longest) * (band - 6));
+    return [point(deg, base(i) + 2), point(deg, base(i) + 2 + length), deg];
+  };
+  for (const t of [...tracks].sort((a, b) => b.distance - a.distance)) {
+    const i = years.indexOf(trackYear(t));
+    const [[x1, y1], [x2, y2], deg] = barEnds(t, i);
+    const s = share.get(t);
+    const line = svgEl('line', { x1: fixed(x1), y1: fixed(y1), x2: fixed(x2), y2: fixed(y2), class: 'ring-bar' });
+    line.style.stroke = s === undefined ? 'var(--border-strong)'
+      : `color-mix(in srgb, var(--cal-4) ${Math.round(15 + s * 85)}%, var(--cal-1))`;
+    svg.append(line);
+    bars.push({ t, ring: i, deg });
+  }
+  const mark = svgEl('line', { class: 'ring-mark', visibility: 'hidden' });
+  svg.append(mark);
+
+  const date = d => new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  const describe = t => [date(t.time), t.name, statKm(t.distance), speedText(t)].filter(Boolean).join(' · ');
+  const hint = t('Point at a bar for its activity.');
+  const readout = reviewEl('small', 'review-readout', hint);
+  svg.setAttribute('aria-label', t('Every activity from {from} to {to} around the year, one ring a year, the earliest inside.',
+    { from: years[0], to: years.at(-1) }));
+
+  // The bar nearest the pointer: its ring from the distance out, its day
+  // from the angle, within a few days.
+  function pick(event) {
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(m.inverse());
+    const r = Math.hypot(p.x - C, p.y - C);
+    const ring = Math.floor((r - base(0)) / band);
+    const deg = (Math.atan2(p.y - C, p.x - C) * 180 / Math.PI + 450) % 360;
+    let best = null;
+    for (const b of bars) {
+      if (b.ring !== ring) continue;
+      const off = Math.abs(b.deg - deg);
+      if (off < 4 && (!best || off < best.off || (off === best.off && b.t.distance > best.b.t.distance))) best = { b, off };
+    }
+    if (!best) {
+      mark.setAttribute('visibility', 'hidden');
+      readout.textContent = hint;
+      return;
+    }
+    const [[x1, y1], [x2, y2]] = barEnds(best.b.t, best.b.ring);
+    for (const [k, v] of Object.entries({ x1, y1, x2, y2 })) mark.setAttribute(k, fixed(v));
+    mark.setAttribute('visibility', 'visible');
+    readout.textContent = describe(best.b.t);
+  }
+  svg.addEventListener('pointermove', pick);
+  svg.addEventListener('pointerdown', pick);
+
+  const key = reviewEl('div', 'review-ring-key');
+  key.append(reviewEl('span', '', t('slower')), reviewEl('i'), reviewEl('span', '', t('faster')),
+    reviewEl('span', 'review-ring-length', t('longer bar: further')));
+  box.append(svg, key, readout);
+  return box;
+}
+
 // Where the year's activities were: groups of activities starting within
 // CLUSTER_KM of each other, the most distance first. A year at home with a
 // trip abroad is two groups, so neither shrinks to a dot beside the other.
@@ -322,6 +447,7 @@ async function renderReview(year) {
     lines,
     headline,
     reviewSection(t('Month by month'), reviewMonths(run.months, year)),
+    reviewSection(t('Around the year'), reviewRing(year)),
     reviewSection(t('Records'), records),
     exploring,
     game,
